@@ -66,7 +66,7 @@ class ProductionConfig(Config):
 
     # Flask-Caching Redis backend
     CACHE_TYPE = "RedisCache"
-    CACHE_REDIS_HOST = "localhost"
+    CACHE_REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
     CACHE_REDIS_PORT = 6379
     CACHE_REDIS_PASSWORD = os.getenv("REDIS_PASSWORD", None)
     CACHE_REDIS_DB = 0
