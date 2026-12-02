@@ -6,7 +6,7 @@ that are displayed for the search results.
 
 import re
 
-from markupsafe import Markup
+from markupsafe import Markup, escape
 
 from application.search_page.search_page_data_repository import (
     get_magazine_content_details,
@@ -70,12 +70,10 @@ def get_previews_for_page_id(
         )
         preview_string = get_preview_string(preview_substring_indexes, content)
 
-        preview_string_with_highlighted_s_word = Markup(
-            (
-                add_html_tags_around_preview_string_parantheses(
-                    add_html_mark_tags_to_the_searched_term(
-                        distinct_s_word_variants, preview_string
-                    )
+        preview_string_with_highlighted_s_word = (
+            add_html_tags_around_preview_string_parantheses(
+                add_html_mark_tags_to_the_searched_term(
+                    distinct_s_word_variants, preview_string
                 )
             )
         )
@@ -243,7 +241,7 @@ def get_distinct_s_word_variants(
 
 def add_html_mark_tags_to_the_searched_term(distinct_s_word_variants, content):
     """
-    Add HTML 'mark' tags around every variant of a term in the content.
+    Escape text and add HTML 'mark' tags around every variant of a term.
 
     Args:
         distinct_s_word_variants (list of str): A list of distinct variants for
@@ -251,15 +249,26 @@ def add_html_mark_tags_to_the_searched_term(distinct_s_word_variants, content):
         content (str): The content string to modify.
 
     Returns:
-        content (str): The modified content with HTML 'mark' tags around each
+        markupsafe.Markup: Escaped content with HTML 'mark' tags around each
         variant of the term.
     """
 
-    while len(distinct_s_word_variants) > 0:
-        word = distinct_s_word_variants.pop()
-        content = content.replace(word, "<mark>" + word + "</mark>")
+    content = str(content)
+    if not distinct_s_word_variants:
+        return escape(content)
 
-    return content
+    pattern = "|".join(re.escape(word) for word in distinct_s_word_variants)
+    fragments = []
+    previous_end = 0
+
+    # Match plain text so generated tags and entities are never searched.
+    for match in re.finditer(pattern, content):
+        fragments.append(escape(content[previous_end : match.start()]))
+        fragments.append(Markup("<mark>{}</mark>").format(match.group()))
+        previous_end = match.end()
+
+    fragments.append(escape(content[previous_end:]))
+    return Markup("").join(fragments)
 
 
 def add_html_tags_around_preview_string_parantheses(content):
@@ -267,15 +276,14 @@ def add_html_tags_around_preview_string_parantheses(content):
     Add HTML 'b' and 'i' tags around every occurrance of "[...]" in the content.
 
     Args:
-        content (str): The content string to modify.
+        content (str or markupsafe.Markup): Plain text or escaped preview markup.
 
     Returns:
-        content (str): The modified content with HTML 'b' and 'i' tags around
+        markupsafe.Markup: Escaped content with HTML 'b' and 'i' tags around
         every occurrance of "[...]" in the content.
     """
 
-    content = content.replace("[...]", "<b><i>" + "[...]" + "</i></b>")
-    return content
+    return escape(content).replace("[...]", Markup("<b><i>[...]</i></b>"))
 
 
 def get_all_start_and_end_indexes_for_preview_substrings(

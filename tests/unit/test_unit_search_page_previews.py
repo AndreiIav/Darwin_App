@@ -1,4 +1,5 @@
 import pytest
+from markupsafe import Markup
 
 from application.search_page.previews import (
     add_html_mark_tags_to_the_searched_term,
@@ -203,6 +204,70 @@ class TestAddHtmlMarkTagsToTheSearchedTerm:
             add_html_mark_tags_to_the_searched_term(distinct_s_word_variants, content)
             == "Different versions of <mark>Babeș</mark> name: <mark>Babeș</mark>, <mark>BABEȘ</mark>, <mark>Babes</mark>."
         )
+
+    @pytest.mark.parametrize(
+        "variants, content, expected",
+        [
+            pytest.param(
+                ["Darwin"],
+                '<script>alert(1)</script><img src=x onerror="alert(1)"> '
+                "Darwin & 'quoted'",
+                "&lt;script&gt;alert(1)&lt;/script&gt;"
+                "&lt;img src=x onerror=&#34;alert(1)&#34;&gt; "
+                "<mark>Darwin</mark> &amp; &#39;quoted&#39;",
+                id="escape-surrounding-ocr",
+            ),
+            pytest.param(
+                ["<Darwin>"],
+                "before <Darwin> after",
+                "before <mark>&lt;Darwin&gt;</mark> after",
+                id="escape-highlighted-text",
+            ),
+            pytest.param(
+                ["Darwin"],
+                "Darwin &lt;b&gt; &amp; &#60;",
+                "<mark>Darwin</mark> &amp;lt;b&amp;gt; &amp;amp; &amp;#60;",
+                id="preserve-literal-entities",
+            ),
+            pytest.param(
+                ["mark", "Mark", "MARK"],
+                "mark Mark MARK",
+                "<mark>mark</mark> <mark>Mark</mark> <mark>MARK</mark>",
+                id="avoid-matching-generated-tags",
+            ),
+            pytest.param(
+                ["amp;"],
+                "& amp; &amp;",
+                "&amp; <mark>amp;</mark> &amp;<mark>amp;</mark>",
+                id="avoid-matching-generated-entities",
+            ),
+            pytest.param(
+                ["D.rwin"],
+                "D.rwin Darwin",
+                "<mark>D.rwin</mark> Darwin",
+                id="match-variants-literally",
+            ),
+            pytest.param(
+                [],
+                "<b>OCR</b> &amp;",
+                "&lt;b&gt;OCR&lt;/b&gt; &amp;amp;",
+                id="escape-without-variants",
+            ),
+            pytest.param(
+                ["Darwin"],
+                "<b>OCR</b> &amp;",
+                "&lt;b&gt;OCR&lt;/b&gt; &amp;amp;",
+                id="escape-without-matches",
+            ),
+        ],
+    )
+    def test_highlighting_escapes_ocr_and_preserves_formatting(
+        self, variants, content, expected
+    ):
+        result = add_html_mark_tags_to_the_searched_term(variants, content)
+
+        assert result == expected
+        assert isinstance(result, Markup)
 
 
 # Tests for get_all_start_and_end_indexes_for_preview_substrings
@@ -508,3 +573,30 @@ class TestAddHtmlTagsAroundPreviewStringParantheses:
         assert (
             add_html_tags_around_preview_string_parantheses(content) == expected_result
         )
+
+    def test_omission_markers_escape_surrounding_ocr(self):
+        content = "[...] <img src=x onerror='alert(1)'> &amp; [...]"
+        expected = (
+            "<b><i>[...]</i></b> "
+            "&lt;img src=x onerror=&#39;alert(1)&#39;&gt; "
+            "&amp;amp; <b><i>[...]</i></b>"
+        )
+
+        result = add_html_tags_around_preview_string_parantheses(content)
+
+        assert result == expected
+        assert isinstance(result, Markup)
+
+    def test_omission_markers_preserve_escaped_highlighted_content(self):
+        highlighted_content = add_html_mark_tags_to_the_searched_term(
+            ["Darwin"], "[...] <Darwin> &amp; [...]"
+        )
+        expected = (
+            "<b><i>[...]</i></b> &lt;<mark>Darwin</mark>&gt; "
+            "&amp;amp; <b><i>[...]</i></b>"
+        )
+
+        result = add_html_tags_around_preview_string_parantheses(highlighted_content)
+
+        assert result == expected
+        assert isinstance(result, Markup)
