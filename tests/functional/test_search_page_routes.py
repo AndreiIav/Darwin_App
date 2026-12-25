@@ -1,5 +1,187 @@
 import pytest
 
+from application import cache
+from application.search_page import search_page_routes
+
+
+@pytest.fixture
+def search_client(test_client):
+    cache.clear()
+    try:
+        with test_client.application.test_client() as client:
+            yield client
+    finally:
+        cache.clear()
+
+
+@pytest.fixture
+def no_search_work(monkeypatch):
+    def unexpected_call(*args, **kwargs):
+        pytest.fail("Invalid input must return before session storage or search work")
+
+    for name in (
+        "store_s_word_in_session",
+        "get_details_for_searched_term",
+        "get_details_for_searched_term_for_specific_magazine",
+        "get_distinct_magazine_names_and_count_for_searched_term",
+        "paginate_results",
+        "get_previews_for_page_id",
+    ):
+        monkeypatch.setattr(search_page_routes, name, unexpected_call)
+    for name in ("has", "get", "add"):
+        monkeypatch.setattr(cache, name, unexpected_call)
+
+
+class TestSearchInputHandling:
+    @pytest.mark.parametrize(
+        "stored_session",
+        [
+            {},
+            {"s_word": None},
+            {"s_word": 1234},
+            {"s_word": ["bucuresti"]},
+            {"s_word": {"term": "bucuresti"}},
+            {"s_word": ""},
+            {"s_word": "   "},
+            {"s_word": "abc"},
+            {"s_word": "<>/="},
+            {"s_word": "a" * 201},
+        ],
+    )
+    def test_missing_parameter_with_invalid_session(
+        self, search_client, no_search_work, monkeypatch, stored_session
+    ):
+        with search_client.session_transaction() as stored:
+            stored.update(stored_session)
+
+        if not isinstance(stored_session.get("s_word"), str):
+
+            def unexpected_format(*args, **kwargs):
+                pytest.fail("A non-string candidate must not reach the formatter")
+
+            monkeypatch.setattr(
+                search_page_routes, "format_search_word", unexpected_format
+            )
+
+        response = search_client.get("/results/search")
+
+        assert response.status_code == 200
+        assert b"at least 4 characters and at most 200" in response.data
+        with search_client.session_transaction() as stored:
+            # The base template may create a CSRF token during rendering.
+            assert ("s_word" in stored) == ("s_word" in stored_session)
+            assert stored.get("s_word") == stored_session.get("s_word")
+
+    @pytest.mark.parametrize("previous_term", [None, "bucuresti"])
+    @pytest.mark.parametrize("term", ["", "   ", "<>/=", "abc", "ab<>c", "a" * 201])
+    def test_invalid_explicit_input_preserves_session(
+        self, search_client, no_search_work, previous_term, term
+    ):
+        initial_session = {} if previous_term is None else {"s_word": previous_term}
+        with search_client.session_transaction() as stored:
+            stored.update(initial_session)
+
+        response = search_client.get(
+            "/results/search", query_string={"search_box": term}
+        )
+
+        assert response.status_code == 200
+        assert b"at least 4 characters and at most 200" in response.data
+        with search_client.session_transaction() as stored:
+            assert ("s_word" in stored) == ("s_word" in initial_session)
+            assert stored.get("s_word") == initial_session.get("s_word")
+
+    @pytest.mark.parametrize(
+        "term, normalized",
+        [
+            ("zzzz", "zzzz"),
+            ("z" * 200, "z" * 200),
+            ("  " + "z" * 200 + "  ", "z" * 200),
+            ("  Bucu<>resti  ", "Bucuresti"),
+            ("Victor   Babeș", "Victor Babeș"),
+            ("-_.,„!?;:'", "-_.,„!?;:'"),
+        ],
+    )
+    def test_valid_explicit_input_is_normalized_before_storage(
+        self, search_client, term, normalized
+    ):
+        with search_client.session_transaction() as stored:
+            stored["s_word"] = 1234
+
+        response = search_client.get(
+            "/results/search", query_string={"search_box": term}
+        )
+
+        assert response.status_code == 200
+        assert b"at least 4 characters and at most 200" not in response.data
+        with search_client.session_transaction() as stored:
+            assert stored["s_word"] == normalized
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            {},
+            {"page": 2},
+            {"magazine_filter": "Albina (1866-1876)"},
+            {"magazine_filter": "Albina (1866-1876)", "page": 2},
+            {"page": 23},
+            {"magazine_filter": "Albina (1866-1876)", "page": 4},
+        ],
+    )
+    def test_session_fallback_matches_explicit_search(self, search_client, query):
+        explicit = search_client.get(
+            "/results/search", query_string={"search_box": "Bucuresti", **query}
+        )
+        with search_client.session_transaction() as stored:
+            stored["s_word"] = "  Bucu<>resti  "
+
+        fallback = search_client.get("/results/search", query_string=query)
+
+        assert fallback.status_code == explicit.status_code
+        assert fallback.data == explicit.data
+        with search_client.session_transaction() as stored:
+            assert stored["s_word"] == "Bucuresti"
+
+    def test_filtered_counts_follow_the_effective_session_term(self, search_client):
+        magazine_filter = "Amicul Şcoalei (1925-1935)"
+        for term, expected_count in [("bucuresti", 186), ("fotbal", 1)]:
+            explicit = search_client.get(
+                "/results/search",
+                query_string={"search_box": term, "magazine_filter": magazine_filter},
+            )
+            assert explicit.status_code == 200
+            assert (
+                f'<span class="fw-bold">{expected_count}</span>'
+                in explicit.get_data(as_text=True)
+            )
+            for _ in range(2):
+                fallback = search_client.get(
+                    "/results/search", query_string={"magazine_filter": magazine_filter}
+                )
+                assert fallback.status_code == 200
+                assert fallback.data == explicit.data
+
+    def test_invalid_submission_does_not_replace_last_valid_search(self, search_client):
+        valid = search_client.get(
+            "/results/search", query_string={"search_box": "bucuresti"}
+        )
+        invalid = search_client.get("/results/search", query_string={"search_box": ""})
+        resumed = search_client.get("/results/search")
+
+        assert valid.status_code == invalid.status_code == resumed.status_code == 200
+        assert b"at least 4 characters and at most 200" in invalid.data
+        assert resumed.data == valid.data
+
+    def test_repeated_search_parameter_keeps_first_value(self, search_client):
+        response = search_client.get(
+            "/results/search",
+            query_string=[("search_box", "bucuresti"), ("search_box", "abc")],
+        )
+
+        assert response.status_code == 200
+        with search_client.session_transaction() as stored:
+            assert stored["s_word"] == "bucuresti"
+
 
 # Tests for /results/
 def test_get_results_page(test_client):

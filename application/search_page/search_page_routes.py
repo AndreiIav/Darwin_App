@@ -35,20 +35,28 @@ def search_for_term():
         f" parameter: {request.args.get('search_box')}"
     )
 
-    accepted_special_characters = current_app.config["ACCEPTED_FTS5_SPECIAL_CHARACTERS"]
-    request_s_word = format_search_word(
-        request_s_word, accepted_special_characters=accepted_special_characters
-    )
-
-    current_app.logger.info(f"Formatted search_box parameter to: {request_s_word}")
-
-    s_word = store_s_word_in_session(session_s_word, request_s_word)
-    if len(s_word) < 4 or len(s_word) > 200:
+    # Only an omitted parameter can resume the previous search.
+    s_word = session_s_word if request_s_word is None else request_s_word
+    if not isinstance(s_word, str):
         current_app.logger.info(
-            "Displaying no_results_found page because s_word"
-            f" length is: {len(s_word)}"
+            "Displaying no_results_found page: no valid search input"
         )
         return render_template("no_results_found.html", not_minimum_s_word_length=True)
+
+    accepted_special_characters = current_app.config["ACCEPTED_FTS5_SPECIAL_CHARACTERS"]
+    s_word = format_search_word(
+        s_word, accepted_special_characters=accepted_special_characters
+    )
+
+    current_app.logger.info(f"Formatted search term to: {s_word}")
+
+    if len(s_word) < 4 or len(s_word) > 200:
+        current_app.logger.info(
+            f"Displaying no_results_found page because s_word length is: {len(s_word)}"
+        )
+        return render_template("no_results_found.html", not_minimum_s_word_length=True)
+
+    s_word = store_s_word_in_session(session_s_word, s_word)
 
     preview_length = current_app.config["PREVIEW_SUBSTRING_LENGTH"]
     page = request.args.get("page", 1, type=int)
@@ -103,7 +111,7 @@ def search_for_term():
             details_for_searched_term, magazine_filter
         )
 
-        magazine_filter_cache_key = f"{magazine_filter}_{request_s_word}"
+        magazine_filter_cache_key = f"{magazine_filter}_{s_word}"
         if cache.has(magazine_filter_cache_key):
             details_for_searched_term_length = cache.get(magazine_filter_cache_key)
         else:
