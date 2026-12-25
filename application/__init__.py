@@ -1,7 +1,6 @@
 import logging
 import os
-import sqlite3
-from pathlib import Path
+from time import perf_counter
 
 from concurrent_log_handler import ConcurrentTimedRotatingFileHandler
 from flask import Flask, render_template
@@ -9,6 +8,7 @@ from flask.logging import default_handler
 from flask_caching import Cache
 from flask_sqlalchemy import SQLAlchemy
 from flask_wtf.csrf import CSRFProtect
+from sqlalchemy.exc import SQLAlchemyError
 
 # -------------
 # Configuration
@@ -45,7 +45,7 @@ def init_app():
     )
 
     if config_type in ("config.DevelopmentConfig", "config.ProductionConfig"):
-        run_warm_up_queries(app, "app.db")
+        run_warm_up_queries(app)
 
     return app
 
@@ -112,18 +112,14 @@ def configure_logging(app):
     app.logger.info("Starting the Flask Darwin_App...")
 
 
-def run_warm_up_queries(app, database_name):
+def run_warm_up_queries(app):
+    """Fully read both warm-up queries against the application's database."""
     with app.app_context():
-        database_name = database_name
-        database_folder = Path(app.config["DATABASE_FOLDER"])
-        database_path = database_folder / database_name
-
+        warm_up_started = perf_counter()
         try:
-            conn = sqlite3.connect(database_path)
-            c = conn.cursor()
-
-            with conn:
-                c.execute(
+            with db.engine.connect() as conn:
+                query_started = perf_counter()
+                res = conn.exec_driver_sql(
                     """
                     SELECT m.id, m.name, my.id , my.magazine_id , my.year, mn.id,
                     mn.magazine_year_id, mn.magazine_number
@@ -131,11 +127,15 @@ def run_warm_up_queries(app, database_name):
                     INNER JOIN magazine_year my ON m.id = my.magazine_id 
                     INNER JOIN magazine_number mn ON my.id = mn.magazine_year_id 
                     """
+                ).fetchall()
+                app.logger.info(
+                    "warm_up query 1 executed: %s rows returned in %.3f seconds",
+                    len(res),
+                    perf_counter() - query_started,
                 )
-                res = c.fetchall()
-                app.logger.info(f"warm_up query 1 executed: {len(res)} rows returned")
 
-                c.execute(
+                query_started = perf_counter()
+                res = conn.exec_driver_sql(
                     """
                     SELECT mnc.id, mnc.magazine_number_id, mnc.magazine_page,
                     mncf.rowid
@@ -143,12 +143,20 @@ def run_warm_up_queries(app, database_name):
                     INNER JOIN magazine_number_content_fts mncf
                     ON mnc.rowid = mncf.rowid
                     """
+                ).fetchall()
+                app.logger.info(
+                    "warm_up query 2 executed: %s rows returned in %.3f seconds",
+                    len(res),
+                    perf_counter() - query_started,
                 )
-                res = c.fetchall()
-                app.logger.info(f"warm_up query 2 executed: {len(res)} rows returned")
 
-        except sqlite3.Error as err:
+        except SQLAlchemyError as err:
             app.logger.error(
-                "warm_up queries not executed in run_warm_up_queries() because"
-                f" of sqlite3.Error: {err}"
+                "warm_up queries failed in run_warm_up_queries() because of "
+                "SQLAlchemyError: %s",
+                err,
+            )
+        finally:
+            app.logger.info(
+                "warm_up total duration: %.3f seconds", perf_counter() - warm_up_started
             )

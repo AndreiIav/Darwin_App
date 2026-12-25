@@ -1,35 +1,6 @@
 import pytest
 
-from application import cache
 from application.search_page import search_page_routes
-
-
-@pytest.fixture
-def search_client(test_client):
-    cache.clear()
-    try:
-        with test_client.application.test_client() as client:
-            yield client
-    finally:
-        cache.clear()
-
-
-@pytest.fixture
-def no_search_work(monkeypatch):
-    def unexpected_call(*args, **kwargs):
-        pytest.fail("Invalid input must return before session storage or search work")
-
-    for name in (
-        "store_s_word_in_session",
-        "get_details_for_searched_term",
-        "get_details_for_searched_term_for_specific_magazine",
-        "get_distinct_magazine_names_and_count_for_searched_term",
-        "paginate_results",
-        "get_previews_for_page_id",
-    ):
-        monkeypatch.setattr(search_page_routes, name, unexpected_call)
-    for name in ("has", "get", "add"):
-        monkeypatch.setattr(cache, name, unexpected_call)
 
 
 class TestSearchInputHandling:

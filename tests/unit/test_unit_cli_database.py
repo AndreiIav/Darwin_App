@@ -1,6 +1,5 @@
 import os
 import sqlite3
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -339,37 +338,6 @@ class TestDatabaseConnections:
 
 
 class TestBuildDatabase:
-    @pytest.fixture
-    def database_sources(self, tmp_path):
-        files_path = tmp_path / "csv"
-        files_path.mkdir()
-        files_to_tables = [
-            ("magazines_test_data.csv", "magazines"),
-            ("magazine_year_test_data.csv", "magazine_year"),
-            ("magazine_number_test_data.csv", "magazine_number"),
-            ("magazine_number_content_test_data.csv", "magazine_number_content"),
-        ]
-        test_data_path = Path(__file__).resolve().parents[1] / "test_data"
-        for filename, table in files_to_tables:
-            (files_path / filename).write_bytes(
-                (test_data_path / filename).read_bytes()
-            )
-        return files_path, files_to_tables
-
-    @pytest.fixture
-    def failed_cleanup(self, monkeypatch):
-        original_cleanup = tempfile.TemporaryDirectory.cleanup
-        directories = []
-
-        def refuse_cleanup(directory):
-            directories.append(directory)
-            raise PermissionError("cleanup denied")
-
-        monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", refuse_cleanup)
-        yield directories
-        for directory in directories:
-            original_cleanup(directory)
-
     def test_build_database_publishes_complete_database(
         self, tmp_path, database_sources
     ):
