@@ -1,15 +1,12 @@
+import csv
 import os
+import sqlite3
 from pathlib import Path
 
 import click
 from flask import Blueprint, current_app
 
-from application.cli_database.cli_data_repository import (
-    create_database,
-    create_fts_table,
-    create_magazine_details_table,
-    write_data_to_database,
-)
+from application.cli_database.cli_data_repository import build_database
 
 # Blueprint Configuration
 cli_database_bp = Blueprint("cli_database_bp", __name__, cli_group="database")
@@ -40,10 +37,9 @@ def create_new_database(name):
 
     Raises:
         click.BadParameter: If the provided database name is not valid.
-        click.UsageError: If a SQLite file with the provided name already
-            exists.
-        click.FileError: If a CSV file needed to populate the database is
-            missing.
+        click.UsageError: If the destination already exists.
+        click.ClickException: If required paths are missing or database
+            construction or publication fails.
     """
     if name not in ("test", "demo"):
         raise click.BadParameter(name)
@@ -55,37 +51,26 @@ def create_new_database(name):
     files_to_tables = current_app.config["FILES_TO_TABLES"]
     accepted_special_characters = current_app.config["ACCEPTED_FTS5_SPECIAL_CHARACTERS"]
 
-    # check if a database file with the requested name already exists
-    if database_path.is_file():
-        raise click.UsageError(message=f"{name} database already exists.")
-
-    # create database
-    create_database(database_path)
-
-    # populate database
     try:
-        write_data_to_database(
-            create_database_files_path, database_path, files_to_tables
+        build_database(
+            database_path,
+            create_database_files_path,
+            files_to_tables,
+            accepted_special_characters=accepted_special_characters,
         )
-    except FileNotFoundError as e:
-        error_message = str(e)
-        raise click.FileError(
-            error_message,
-            hint="The file needed to create the"
-            " database was not found.\n"
-            "Check the csv files and try again.\n"
-            "If a database file was already created use"
-            " 'flask database remove <name_of_database>'"
-            " command to delete it.",
-        )
-
-    # create and populate magazine_details table
-    create_magazine_details_table(database_path)
-
-    # create and populate the fts table
-    create_fts_table(
-        database_path, accepted_special_characters=accepted_special_characters
-    )
+    except FileExistsError as error:
+        raise click.UsageError(message=f"{name} database already exists.") from error
+    except FileNotFoundError as error:
+        raise click.ClickException(
+            f"Could not create {name} database. A required file or directory "
+            f"was not found. {error}\n"
+            "Check the configured paths and retry the command."
+        ) from error
+    except (OSError, sqlite3.Error, csv.Error, ValueError) as error:
+        raise click.ClickException(
+            f"Could not create {name} database. {error}\n"
+            "Fix the reported problem and retry the command."
+        ) from error
 
     print(f"database {name} created in {database_folder}")
 

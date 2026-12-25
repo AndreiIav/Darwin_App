@@ -5,7 +5,67 @@ functions that read data from CSV files.
 """
 
 import csv
+import logging
+import os
 import sqlite3
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+
+def build_database(
+    database_path, files_path, files_to_tables, accepted_special_characters=""
+):
+    """Build a complete database and publish it without replacing a destination.
+
+    The destination directory must exist and support hard links. Construction
+    takes place in a unique temporary directory on the same filesystem.
+    Existing destinations raise FileExistsError. Import and publication errors
+    propagate to the caller. Cleanup failures are logged without changing the
+    build result.
+    """
+    database_path = Path(database_path)
+    files_path = Path(files_path)
+    if os.path.lexists(database_path):
+        raise FileExistsError(f"{database_path} already exists.")
+
+    files_to_tables = list(files_to_tables)
+    supported_tables = {
+        "magazines",
+        "magazine_year",
+        "magazine_number",
+        "magazine_number_content",
+    }
+    for filename, table in files_to_tables:
+        if table not in supported_tables:
+            raise ValueError(f"Unsupported database table {table!r}.")
+        file_path = files_path / filename
+        if not file_path.exists():
+            raise FileNotFoundError(str(file_path))
+
+    temporary_directory = tempfile.TemporaryDirectory(
+        prefix=f".{database_path.name}-", dir=database_path.parent
+    )
+    try:
+        temporary_path = Path(temporary_directory.name) / database_path.name
+        create_database(temporary_path)
+        write_data_to_database(files_path, temporary_path, files_to_tables)
+        create_magazine_details_table(temporary_path)
+        create_fts_table(
+            temporary_path,
+            accepted_special_characters=accepted_special_characters,
+        )
+        # All database handles are closed. Linking fails if the name now exists.
+        os.link(temporary_path, database_path)
+    finally:
+        try:
+            temporary_directory.cleanup()
+        except OSError as error:
+            logging.getLogger(__name__).warning(
+                "Could not remove temporary database directory %s: %s",
+                temporary_directory.name,
+                error,
+            )
 
 
 def create_database(database_path):
@@ -21,41 +81,42 @@ def create_database(database_path):
     Returns:
         None
     """
-    conn = sqlite3.connect(database_path)
-    conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
-    c = conn.cursor()
+    # Commit or roll back before closing the connection.
+    with closing(sqlite3.connect(database_path)) as conn:
+        with conn:
+            conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
+            c = conn.cursor()
 
-    # Create database and tables.
-    with conn:
-        c.executescript(
-            """
-            CREATE TABLE magazines(
-            id integer PRIMARY KEY ,
-            name text,
-            magazine_link text);
+            # Create database and tables.
+            c.executescript(
+                """
+                CREATE TABLE magazines(
+                id integer PRIMARY KEY ,
+                name text,
+                magazine_link text);
 
-            CREATE TABLE magazine_year(
-            id integer PRIMARY KEY,
-            magazine_id integer,
-            year text,
-            magazine_year_link text,
-            FOREIGN KEY(magazine_id) REFERENCES magazines(id));
+                CREATE TABLE magazine_year(
+                id integer PRIMARY KEY,
+                magazine_id integer,
+                year text,
+                magazine_year_link text,
+                FOREIGN KEY(magazine_id) REFERENCES magazines(id));
 
-            CREATE TABLE magazine_number(
-            id integer PRIMARY KEY,
-            magazine_year_id integer,
-            magazine_number text,
-            magazine_number_link text,
-            FOREIGN KEY(magazine_year_id) REFERENCES magazine_year(id));
+                CREATE TABLE magazine_number(
+                id integer PRIMARY KEY,
+                magazine_year_id integer,
+                magazine_number text,
+                magazine_number_link text,
+                FOREIGN KEY(magazine_year_id) REFERENCES magazine_year(id));
 
-            CREATE TABLE magazine_number_content(
-            id integer PRIMARY KEY,
-            magazine_number_id integer,
-            magazine_content text,
-            magazine_page id,
-            FOREIGN KEY(magazine_number_id) REFERENCES magazine_number(id));
-            """
-        )
+                CREATE TABLE magazine_number_content(
+                id integer PRIMARY KEY,
+                magazine_number_id integer,
+                magazine_content text,
+                magazine_page id,
+                FOREIGN KEY(magazine_number_id) REFERENCES magazine_number(id));
+                """
+            )
 
 
 def write_data_to_database(files_path, database_path, files_to_tables):
@@ -140,34 +201,34 @@ def write_to_database(database_path, table, data):
         None
 
     """
-    conn = sqlite3.connect(database_path)
-    conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
-    c = conn.cursor()
+    with closing(sqlite3.connect(database_path)) as conn:
+        with conn:
+            conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
+            c = conn.cursor()
 
-    with conn:
-        if table == "magazines":
-            c.executemany(
-                "INSERT INTO magazines(id,name,magazine_link) VALUES(?,?,?)",
-                data,
-            )
+            if table == "magazines":
+                c.executemany(
+                    "INSERT INTO magazines(id,name,magazine_link) VALUES(?,?,?)",
+                    data,
+                )
 
-        if table == "magazine_year":
-            c.executemany(
-                "INSERT INTO magazine_year(id,magazine_id,year,magazine_year_link) VALUES (?,?,?,?)",
-                data,
-            )
+            if table == "magazine_year":
+                c.executemany(
+                    "INSERT INTO magazine_year(id,magazine_id,year,magazine_year_link) VALUES (?,?,?,?)",
+                    data,
+                )
 
-        if table == "magazine_number":
-            c.executemany(
-                "INSERT INTO magazine_number(id,magazine_year_id,magazine_number,magazine_number_link) VALUES (?,?,?,?)",
-                data,
-            )
+            if table == "magazine_number":
+                c.executemany(
+                    "INSERT INTO magazine_number(id,magazine_year_id,magazine_number,magazine_number_link) VALUES (?,?,?,?)",
+                    data,
+                )
 
-        if table == "magazine_number_content":
-            c.executemany(
-                "INSERT INTO magazine_number_content(id,magazine_number_id,magazine_content,magazine_page) VALUES(?,?,?,?)",
-                data,
-            )
+            if table == "magazine_number_content":
+                c.executemany(
+                    "INSERT INTO magazine_number_content(id,magazine_number_id,magazine_content,magazine_page) VALUES(?,?,?,?)",
+                    data,
+                )
 
 
 def create_magazine_details_table(database_path):
@@ -183,46 +244,46 @@ def create_magazine_details_table(database_path):
     Returns:
         None
     """
-    conn = sqlite3.connect(database_path)
-    conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
-    c = conn.cursor()
+    with closing(sqlite3.connect(database_path)) as conn:
+        with conn:
+            conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
+            c = conn.cursor()
 
-    with conn:
-        c.executescript(
-            """
-            DROP TABLE IF EXISTS magazine_details
-            ;
+            c.executescript(
+                """
+                DROP TABLE IF EXISTS magazine_details
+                ;
 
-            CREATE TABLE IF NOT EXISTS magazine_details(
-            id integer Primary Key,
-            magazine_id integer,
-            year text,
-            distinct_magazine_numbers_count integer,
-            distinct_pages_count integer,
-            FOREIGN KEY(magazine_id) REFERENCES magazines(id)
-            )
-            ;
-
-            INSERT INTO magazine_details(
-                magazine_id,
-                year,
-                distinct_magazine_numbers_count,
-                distinct_pages_count
+                CREATE TABLE IF NOT EXISTS magazine_details(
+                id integer Primary Key,
+                magazine_id integer,
+                year text,
+                distinct_magazine_numbers_count integer,
+                distinct_pages_count integer,
+                FOREIGN KEY(magazine_id) REFERENCES magazines(id)
                 )
-            SELECT
-                m.id,
-                my.year,
-                COUNT(DISTINCT(mn.id)),
-                COUNT(DISTINCT(mnc.id))
-            FROM magazines m
-            INNER JOIN magazine_year my ON m.id = my.magazine_id
-            INNER JOIN magazine_number mn ON my.id = mn.magazine_year_id
-            INNER JOIN magazine_number_content mnc ON mn.id = mnc.magazine_number_id
-            GROUP BY my.id
-            ORDER BY m.id, my.year
-            ;
-            """
-        )
+                ;
+
+                INSERT INTO magazine_details(
+                    magazine_id,
+                    year,
+                    distinct_magazine_numbers_count,
+                    distinct_pages_count
+                    )
+                SELECT
+                    m.id,
+                    my.year,
+                    COUNT(DISTINCT(mn.id)),
+                    COUNT(DISTINCT(mnc.id))
+                FROM magazines m
+                INNER JOIN magazine_year my ON m.id = my.magazine_id
+                INNER JOIN magazine_number mn ON my.id = mn.magazine_year_id
+                INNER JOIN magazine_number_content mnc ON mn.id = mnc.magazine_number_id
+                GROUP BY my.id
+                ORDER BY m.id, my.year
+                ;
+                """
+            )
 
 
 def create_fts_table(database_path, accepted_special_characters=""):
@@ -243,26 +304,26 @@ def create_fts_table(database_path, accepted_special_characters=""):
     Returns:
         None
     """
-    conn = sqlite3.connect(database_path)
-    conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
-    c = conn.cursor()
+    with closing(sqlite3.connect(database_path)) as conn:
+        with conn:
+            conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
+            c = conn.cursor()
 
-    with conn:
-        # create the magazine_number_content_fts fts5 contentless table
-        c.execute(
-            f"""
-            CREATE VIRTUAL TABLE magazine_number_content_fts USING fts5(
-                magazine_content,
-                content='',
-                tokenize = "unicode61 remove_diacritics 2 tokenchars '{accepted_special_characters}'"
-                )
-            """
-        )
+            # create the magazine_number_content_fts fts5 contentless table
+            c.execute(
+                f"""
+                CREATE VIRTUAL TABLE magazine_number_content_fts USING fts5(
+                    magazine_content,
+                    content='',
+                    tokenize = "unicode61 remove_diacritics 2 tokenchars '{accepted_special_characters}'"
+                    )
+                """
+            )
 
-        # populate the fts table
-        c.execute(
-            """
-            INSERT INTO magazine_number_content_fts(rowid, magazine_content)
-            SELECT id, magazine_content FROM magazine_number_content
-            """
-        )
+            # populate the fts table
+            c.execute(
+                """
+                INSERT INTO magazine_number_content_fts(rowid, magazine_content)
+                SELECT id, magazine_content FROM magazine_number_content
+                """
+            )

@@ -2,10 +2,12 @@ import os
 import sqlite3
 import subprocess
 import time
+from contextlib import closing
 
 import pytest
 
 from application import init_app
+from application.cli_database.cli_data_repository import create_database
 from application.search_page.helpers import store_s_word_in_session
 from application.search_page.search_page_data_repository import (
     get_details_for_searched_term,
@@ -87,40 +89,7 @@ def set_up_data_for_previews_for_page_id():
 @pytest.fixture
 def create_test_db(tmp_path):
     path_db = tmp_path / "test.db"
-    conn = sqlite3.connect(path_db)
-    conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
-    c = conn.cursor()
-
-    with conn:
-        c.executescript(
-            """
-            CREATE TABLE magazines(
-            id integer PRIMARY KEY ,
-            name text,
-            magazine_link text);
-
-            CREATE TABLE magazine_year(
-            id integer PRIMARY KEY,
-            magazine_id integer,
-            year text,
-            magazine_year_link text,
-            FOREIGN KEY(magazine_id) REFERENCES magazines(id));
-
-            CREATE TABLE magazine_number(
-            id integer PRIMARY KEY,
-            magazine_year_id integer,
-            magazine_number text,
-            magazine_number_link text,
-            FOREIGN KEY(magazine_year_id) REFERENCES magazine_year(id));
-
-            CREATE TABLE magazine_number_content(
-            id integer PRIMARY KEY,
-            magazine_number_id integer,
-            magazine_content text,
-            magazine_page id,
-            FOREIGN KEY(magazine_number_id) REFERENCES magazine_number(id));
-            """
-        )
+    create_database(path_db)
 
     yield path_db
 
@@ -133,15 +102,15 @@ def insert_data_in_magazines_table(create_test_db):
         (2, "magazine_name_2", "magazine_link_2"),
     ]
 
-    conn = sqlite3.connect(database_path)
-    conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
-    c = conn.cursor()
+    with closing(sqlite3.connect(database_path)) as conn:
+        with conn:
+            conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
+            c = conn.cursor()
 
-    with conn:
-        c.executemany(
-            "INSERT INTO magazines(id,name,magazine_link) VALUES(?,?,?)",
-            data,
-        )
+            c.executemany(
+                "INSERT INTO magazines(id,name,magazine_link) VALUES(?,?,?)",
+                data,
+            )
 
     yield database_path
 
@@ -154,15 +123,15 @@ def insert_data_in_magazine_year_table(insert_data_in_magazines_table):
         (2, 1, "year_2", "year_link_2"),
     ]
 
-    conn = sqlite3.connect(database_path)
-    conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
-    c = conn.cursor()
+    with closing(sqlite3.connect(database_path)) as conn:
+        with conn:
+            conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
+            c = conn.cursor()
 
-    with conn:
-        c.executemany(
-            "INSERT INTO magazine_year(id,magazine_id,year,magazine_year_link) VALUES (?,?,?,?)",
-            data,
-        )
+            c.executemany(
+                "INSERT INTO magazine_year(id,magazine_id,year,magazine_year_link) VALUES (?,?,?,?)",
+                data,
+            )
 
     yield database_path
 
@@ -175,15 +144,15 @@ def insert_data_in_magazine_number_table(insert_data_in_magazine_year_table):
         (2, 1, "number_2", "number_link_2"),
     ]
 
-    conn = sqlite3.connect(database_path)
-    conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
-    c = conn.cursor()
+    with closing(sqlite3.connect(database_path)) as conn:
+        with conn:
+            conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
+            c = conn.cursor()
 
-    with conn:
-        c.executemany(
-            "INSERT INTO magazine_number(id,magazine_year_id,magazine_number,magazine_number_link) VALUES (?,?,?,?)",
-            data,
-        )
+            c.executemany(
+                "INSERT INTO magazine_number(id,magazine_year_id,magazine_number,magazine_number_link) VALUES (?,?,?,?)",
+                data,
+            )
 
     yield database_path
 
@@ -196,14 +165,14 @@ def insert_data_in_magazine_number_content_table(insert_data_in_magazine_number_
         (2, 1, "magazine_content_2", 2),
     ]
 
-    conn = sqlite3.connect(database_path)
-    conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
-    c = conn.cursor()
+    with closing(sqlite3.connect(database_path)) as conn:
+        with conn:
+            conn.execute("PRAGMA foreign_keys = 1")  # to enable foreign keys
+            c = conn.cursor()
 
-    with conn:
-        c.executemany(
-            "INSERT INTO magazine_number_content(id,magazine_number_id,magazine_content,magazine_page) VALUES(?,?,?,?)",
-            data,
-        )
+            c.executemany(
+                "INSERT INTO magazine_number_content(id,magazine_number_id,magazine_content,magazine_page) VALUES(?,?,?,?)",
+                data,
+            )
 
     yield database_path
