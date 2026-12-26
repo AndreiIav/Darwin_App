@@ -8,29 +8,22 @@ import re
 
 from markupsafe import Markup, escape
 
-from application.search_page.search_page_data_repository import (
-    get_magazine_content_details,
-)
 
-
-def get_previews_for_page_id(
-    paginated_details_for_searched_term, s_word, preview_length
-):
+def get_previews_for_page_id(page_ids, content_by_page_id, s_word, preview_length):
     """
     Generate preview texts for page IDs based on provided search term.
 
-    This function generates preview texts for page IDs using a provided
-    Flask-SQLAlchemy Pagination object (paginated_details_for_searched_term)
-    and a search term (s_word).
+    This function generates preview texts from supplied OCR content, retaining
+    the order of page_ids without accessing the database.
     The generated previews are centered around the search term with the
     specified preview length.
     The function employs a series of helper functions to create these previews,
     including text processing and formatting operations.
 
     Args:
-        paginated_details_for_searched_term
-        (flask_sqlalchemy.pagination.QueryPagination): A flask_sqlalchemy
-        Pagination object containing search results.
+        page_ids (iterable of int): Page IDs in display order.
+        content_by_page_id (dict): OCR text keyed by page ID. Missing IDs use
+        the existing unavailable-preview fallback.
         s_word (str): The term to generate preview text around.
         preview_length (int) : The length of the preview before and after the
         search term.
@@ -42,10 +35,8 @@ def get_previews_for_page_id(
 
     previews_for_page_id = []
 
-    for result in paginated_details_for_searched_term:
-        page_id = result[-1]
-
-        content = get_magazine_content_details(page_id)
+    for page_id in page_ids:
+        content = content_by_page_id.get(page_id, "")
         content = replace_multiple_extra_white_spaces_with_just_one(content)
 
         s_word_string_length = len(s_word)

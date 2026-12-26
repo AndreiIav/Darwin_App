@@ -9,8 +9,16 @@ from pathlib import Path
 
 import pytest
 from flask import Flask
+from sqlalchemy import event
 
-from application import cache, db, init_app
+from application import (
+    cache,
+    csrf,
+    db,
+    init_app,
+    register_blueprints,
+    register_error_pages,
+)
 from application.cli_database.cli_data_repository import (
     create_database,
     create_fts_table,
@@ -19,6 +27,7 @@ from application.search_page import search_page_routes
 from application.search_page.helpers import store_s_word_in_session
 from application.search_page.search_page_data_repository import (
     get_details_for_searched_term,
+    get_magazine_content_details_for_page_ids,
     paginate_results,
 )
 
@@ -80,6 +89,103 @@ def warm_up_app(tmp_path):
 
 
 @pytest.fixture
+def search_ordering_app(tmp_path):
+    """Provide an active app context with a small corpus for search ordering."""
+    database_path = tmp_path / "search_ordering.db"
+    create_database(database_path)
+    with closing(sqlite3.connect(database_path)) as conn:
+        with conn:
+            conn.execute("PRAGMA foreign_keys = 1")
+            conn.executemany(
+                "INSERT INTO magazines VALUES (?, ?, 'link')",
+                [(1, "Zulu"), (2, "Alpha")],
+            )
+            conn.executemany(
+                "INSERT INTO magazine_year VALUES (?, ?, ?, 'link')",
+                [(1, 1, "1931"), (2, 1, "1930"), (3, 2, "1929")],
+            )
+            conn.executemany(
+                "INSERT INTO magazine_number VALUES (?, ?, ?, 'link')",
+                [(1, 1, "2"), (2, 2, "2"), (3, 2, "10"), (4, 3, "1"), (5, 2, "10")],
+            )
+            # IDs conflict with metadata order, and two issues share sort keys.
+            conn.executemany(
+                "INSERT INTO magazine_number_content VALUES (?, ?, 'bucuresti', ?)",
+                [
+                    (90, 3, 2),
+                    (10, 1, 1),
+                    (70, 5, 2),
+                    (30, 3, 10),
+                    (50, 2, 1),
+                    (60, 4, 1),
+                    (80, 3, 2),
+                    (20, 5, 2),
+                    (40, 2, 2),
+                ],
+            )
+            conn.execute(
+                "INSERT INTO magazine_number_content VALUES (5, 3, 'unmatched', 1)"
+            )
+    create_fts_table(database_path)
+
+    app = Flask(__name__)
+    app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{database_path.as_posix()}"
+    db.init_app(app)
+    with app.app_context():
+        try:
+            yield app
+        finally:
+            db.session.remove()
+            db.engine.dispose()
+
+
+@pytest.fixture
+def search_counts_client(search_ordering_app):
+    """Provide search routes and an isolated cache over the small ordering corpus."""
+    app = search_ordering_app
+    app.template_folder = str(
+        Path(__file__).resolve().parent.parent / "application" / "templates"
+    )
+    app.config.update(
+        TESTING=True,
+        SECRET_KEY="search-counts-test-key",
+        WTF_CSRF_ENABLED=False,
+        CACHE_TYPE="SimpleCache",
+        CACHE_DEFAULT_TIMEOUT=300,
+        ACCEPTED_FTS5_SPECIAL_CHARACTERS="-_.,„!?;:''",
+        PREVIEW_SUBSTRING_LENGTH=200,
+        RESULTS_PER_PAGE=3,
+        ERROR_OUT=True,
+    )
+    cache.init_app(app)
+    csrf.init_app(app)
+    register_blueprints(app)
+    register_error_pages(app)
+    cache.clear()
+    try:
+        with app.test_client() as client:
+            yield client
+    finally:
+        cache.clear()
+
+
+@pytest.fixture
+def search_sql_statements(search_ordering_app):
+    """Record SQL executed against the disposable search corpus."""
+    statements = []
+    engine = db.engine
+
+    def record_statement(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record_statement)
+    try:
+        yield statements
+    finally:
+        event.remove(engine, "before_cursor_execute", record_statement)
+
+
+@pytest.fixture
 def search_client(test_client):
     """Provide a fresh search client and clear cached results around each test."""
     cache.clear()
@@ -97,16 +203,9 @@ def no_search_work(monkeypatch):
     def unexpected_call(*args, **kwargs):
         pytest.fail("Invalid input must return before session storage or search work")
 
-    for name in (
-        "store_s_word_in_session",
-        "get_details_for_searched_term",
-        "get_details_for_searched_term_for_specific_magazine",
-        "get_distinct_magazine_names_and_count_for_searched_term",
-        "paginate_results",
-        "get_previews_for_page_id",
-    ):
+    for name in ("store_s_word_in_session", "get_search_results"):
         monkeypatch.setattr(search_page_routes, name, unexpected_call)
-    for name in ("has", "get", "add"):
+    for name in ("has", "get", "add", "set"):
         monkeypatch.setattr(cache, name, unexpected_call)
 
 
@@ -178,7 +277,8 @@ def s_word_in_session():
 
 
 @pytest.fixture(scope="class")
-def set_up_data_for_previews_for_page_id():
+def set_up_data_for_previews_for_page_id(test_client):
+    """Provide ordered IDs and content for the existing corpus preview checks."""
     s_word = "andrei mocioni"
     formatted_s_word = "andrei+mocioni"
     details_searched_term = get_details_for_searched_term(formatted_s_word)
@@ -186,9 +286,10 @@ def set_up_data_for_previews_for_page_id():
     paginated_details_for_searched_term = paginate_results(
         details_searched_term, page=1, per_page=1, error_out=False
     )
-    page_id = list(paginated_details_for_searched_term)[0][-1]
+    page_ids = [result[-1] for result in paginated_details_for_searched_term]
+    content_by_page_id = get_magazine_content_details_for_page_ids(page_ids)
 
-    return (s_word, page_id, paginated_details_for_searched_term)
+    return s_word, page_ids, content_by_page_id
 
 
 @pytest.fixture

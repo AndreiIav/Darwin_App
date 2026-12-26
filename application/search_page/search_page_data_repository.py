@@ -34,7 +34,8 @@ def get_details_for_searched_term(formatted_s_word):
     search term.
     The search is performed on an FTS5 table, which enables fast text search
     capabilities.
-    The Query object can be iterated to access the results.
+    The Query object can be iterated to access the results in ascending page-ID
+    order.
     """
 
     expression_to_search = '"' + formatted_s_word + '"' + "*"
@@ -59,6 +60,7 @@ def get_details_for_searched_term(formatted_s_word):
             MagazineNumberContent.id == MagazineNumberContentFTS.rowid,
         )
         .filter(MagazineNumberContentFTS.magazine_content.match(expression_to_search))
+        .order_by(MagazineNumberContent.id)
     )
 
     return all_details_for_searched_term
@@ -77,21 +79,26 @@ def get_details_for_searched_term_for_specific_magazine(
 
     Returns:
         details_for_specific_magazine (flask_sqlalchemy.query.Query): A new
-        Query object containing the filtered results.
+        Query object containing results ordered by year, issue, page and page ID.
     """
 
-    details_for_specific_magazine = details_for_searched_term.filter(
-        Magazines.name == magazine_filter
-    ).order_by(
-        MagazineYear.year,
-        MagazineNumber.magazine_number,
-        MagazineNumberContent.magazine_page,
+    details_for_specific_magazine = (
+        details_for_searched_term.filter(Magazines.name == magazine_filter)
+        .order_by(None)
+        .order_by(
+            MagazineYear.year,
+            MagazineNumber.magazine_number,
+            MagazineNumberContent.magazine_page,
+            MagazineNumberContent.id,
+        )
     )
 
     return details_for_specific_magazine
 
 
-def paginate_results(details_for_searched_term, page, per_page, error_out):
+def paginate_results(
+    details_for_searched_term, page, per_page, error_out, *, total=None
+):
     """
     Generate a SQLAlchemy Pagination object for the provided Query.
 
@@ -102,14 +109,19 @@ def paginate_results(details_for_searched_term, page, per_page, error_out):
         per_page (int): The number of results to be displayed on a page.
         error_out (bool): The error flag for the error_out argument for the
         pagination object.
+        total (int or None): A known total to reuse without a count query.
+        If omitted, pagination calculates the total as before.
 
     Returns:
         flask_sqlalchemy.pagination.QueryPagination: A Pagination object
         representing the subset of query results for the requested page.
     """
-    return details_for_searched_term.paginate(
-        page=page, per_page=per_page, error_out=error_out
+    results = details_for_searched_term.paginate(
+        page=page, per_page=per_page, error_out=error_out, count=total is None
     )
+    if total is not None:
+        results.total = total
+    return results
 
 
 def get_distinct_magazine_names_and_count_for_searched_term(details_for_searched_term):
@@ -129,15 +141,29 @@ def get_distinct_magazine_names_and_count_for_searched_term(details_for_searched
     respective search term counts.
     """
 
-    subq = details_for_searched_term.subquery()
+    subq = details_for_searched_term.order_by(None).subquery()
     distinct_magazine_names_and_count_for_searched_term = (
-        db.session.query(Magazines.name, func.count(Magazines.name))
-        .join(subq, Magazines.name == subq.c.name)
-        .group_by(Magazines.id)
-        .order_by(Magazines.name)
+        db.session.query(subq.c.name, func.count())
+        .group_by(subq.c.name)
+        .order_by(subq.c.name)
     )
 
     return distinct_magazine_names_and_count_for_searched_term
+
+
+def get_magazine_content_details_for_page_ids(page_ids):
+    """Return found page IDs and their OCR content in one query, or {} for no IDs."""
+    page_ids = list(page_ids)
+    if not page_ids:
+        return {}
+
+    return dict(
+        db.session.query(
+            MagazineNumberContent.id, MagazineNumberContent.magazine_content
+        )
+        .filter(MagazineNumberContent.id.in_(page_ids))
+        .all()
+    )
 
 
 def get_magazine_content_details(page_id=0):
@@ -159,8 +185,8 @@ def get_magazine_content_details(page_id=0):
         MagazineNumberContent.magazine_content
     ).filter(MagazineNumberContent.id == page_id)
 
-    # Check that the Query object is not empty
-    if magazine_content_details.first():
-        return magazine_content_details[0][0]
+    content = magazine_content_details.first()
+    if content is not None:
+        return content[0]
 
     return ""

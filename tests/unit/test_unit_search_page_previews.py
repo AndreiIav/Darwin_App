@@ -9,9 +9,58 @@ from application.search_page.previews import (
     get_distinct_s_word_variants,
     get_indexes_for_highlighting_s_word,
     get_preview_string,
+    get_previews_for_page_id,
     merge_overlapping_preview_substrings,
     replace_multiple_extra_white_spaces_with_just_one,
 )
+
+
+def test_previews_format_supplied_content_without_app_context_and_preserve_order():
+    page_ids = [42, 7]
+    # Mapping order deliberately differs from display order.
+    content_by_page_id = {
+        7: "Second BUCURESTI <b>OCR</b> & 'quoted' [...]",
+        99: "Unrequested Bucuresti content",
+        42: (
+            "First București <script>alert(1)</script>"
+            "<img src=x onerror='alert(1)'> &amp;"
+        ),
+    }
+
+    previews = get_previews_for_page_id(
+        page_ids, content_by_page_id, "bucuresti", preview_length=200
+    )
+
+    assert previews == [
+        [
+            42,
+            "First <mark>București</mark> &lt;script&gt;alert(1)&lt;/script&gt;"
+            "&lt;img src=x onerror=&#39;alert(1)&#39;&gt; &amp;amp;",
+        ],
+        [
+            7,
+            "Second <mark>BUCURESTI</mark> &lt;b&gt;OCR&lt;/b&gt; "
+            "&amp; &#39;quoted&#39; <b><i>[...]</i></b>",
+        ],
+    ]
+    assert all(isinstance(preview, Markup) for _, preview in previews)
+
+
+@pytest.mark.parametrize(
+    "content_by_page_id",
+    [{}, {7: ""}, {7: "Unmatched OCR <img src=x>"}],
+)
+def test_previews_preserve_fallback_for_missing_empty_or_unmatched_content(
+    content_by_page_id,
+):
+    previews = get_previews_for_page_id([7], content_by_page_id, "bucuresti", 200)
+
+    assert previews == [[7, "preview not available"]]
+    assert isinstance(previews[0][1], Markup)
+
+
+def test_previews_for_no_page_ids_are_empty():
+    assert get_previews_for_page_id([], {7: "Bucuresti"}, "bucuresti", 200) == []
 
 
 # Tests for replace_multiple_extra_white_spaces_with_just_one

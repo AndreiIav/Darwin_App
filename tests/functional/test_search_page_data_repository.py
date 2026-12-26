@@ -3,13 +3,68 @@ import pytest
 import werkzeug
 from flask import current_app
 
+from application.models import MagazineNumberContent
 from application.search_page.search_page_data_repository import (
     get_details_for_searched_term,
     get_details_for_searched_term_for_specific_magazine,
     get_distinct_magazine_names_and_count_for_searched_term,
     get_magazine_content_details,
+    get_magazine_content_details_for_page_ids,
     paginate_results,
 )
+
+
+@pytest.mark.parametrize(
+    "magazine_filter, expected_ids",
+    [
+        (None, [10, 20, 30, 40, 50, 60, 70, 80, 90]),
+        ("Zulu", [20, 70, 80, 90, 30, 50, 40, 10]),
+    ],
+)
+class TestSearchResultOrdering:
+    def test_results_follow_the_agreed_order(
+        self, search_ordering_app, magazine_filter, expected_ids
+    ):
+        query = get_details_for_searched_term("bucuresti")
+        if magazine_filter:
+            query = get_details_for_searched_term_for_specific_magazine(
+                query, magazine_filter
+            )
+
+        assert [row[-1] for row in query] == expected_ids
+
+    @pytest.mark.parametrize("per_page", [1, 3, 5])
+    def test_pagination_preserves_order_without_gaps_or_duplicates(
+        self, search_ordering_app, magazine_filter, expected_ids, per_page
+    ):
+        page_count = (len(expected_ids) + per_page - 1) // per_page
+
+        for _ in range(2):
+            actual_ids = []
+            for page in range(1, page_count + 1):
+                query = get_details_for_searched_term("bucuresti")
+                if magazine_filter:
+                    query = get_details_for_searched_term_for_specific_magazine(
+                        query, magazine_filter
+                    )
+                results = paginate_results(query, page, per_page, error_out=True)
+                page_ids = [row[-1] for row in results]
+
+                start = (page - 1) * per_page
+                assert page_ids == expected_ids[start : start + per_page]
+                actual_ids.extend(page_ids)
+
+            assert actual_ids == expected_ids
+            assert len(actual_ids) == len(set(actual_ids))
+
+
+def test_filtered_order_replaces_existing_base_query_order(search_ordering_app):
+    query = get_details_for_searched_term("bucuresti").order_by(None)
+    query = query.order_by(MagazineNumberContent.id.desc())
+
+    filtered = get_details_for_searched_term_for_specific_magazine(query, "Zulu")
+
+    assert [row[-1] for row in filtered] == [20, 70, 80, 90, 30, 50, 40, 10]
 
 
 # Tests for get_details_for_searched_term
@@ -217,6 +272,31 @@ class TestPaginateResults:
 
 
 # Tests for get_magazine_content_details
+@pytest.mark.parametrize(
+    "page_ids, expected_content, query_count",
+    [
+        ([], {}, 0),
+        (iter([]), {}, 0),
+        ([12345], {}, 1),
+        ([90, 10, 5], {10: "bucuresti", 90: "bucuresti", 5: "unmatched"}, 1),
+        ([90, 10, 90, 12345], {10: "bucuresti", 90: "bucuresti"}, 1),
+        (iter([90, 10]), {10: "bucuresti", 90: "bucuresti"}, 1),
+    ],
+)
+def test_batch_content_lookup_reads_only_requested_pages_in_one_query(
+    search_ordering_app, search_sql_statements, page_ids, expected_content, query_count
+):
+    assert get_magazine_content_details_for_page_ids(page_ids) == expected_content
+    assert len(search_sql_statements) == query_count
+
+
+def test_single_page_content_lookup_fetches_existing_content_once(
+    search_ordering_app, search_sql_statements
+):
+    assert get_magazine_content_details(10) == "bucuresti"
+    assert len(search_sql_statements) == 1
+
+
 class TestGetMagazineContentDetails:
     def test_get_magazine_content_details_with_no_parameter_passed(self, test_client):
         assert get_magazine_content_details() == ""

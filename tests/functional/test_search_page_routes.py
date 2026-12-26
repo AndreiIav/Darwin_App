@@ -1,6 +1,45 @@
+from unittest.mock import Mock
+
 import pytest
 
 from application.search_page import search_page_routes
+
+
+@pytest.mark.parametrize("use_session", [False, True])
+@pytest.mark.parametrize("search_data", [None, {"results_payload": "coordinator data"}])
+def test_route_delegates_normalized_input_and_renders_coordinator_data(
+    search_counts_client, search_sql_statements, monkeypatch, use_session, search_data
+):
+    query = {"page": "2", "magazine_filter": "Zulu"}
+    if use_session:
+        with search_counts_client.session_transaction() as stored:
+            stored["s_word"] = "  bucu<>resti  "
+    else:
+        query["search_box"] = "  bucu<>resti  "
+    coordinator = Mock(return_value=search_data)
+    renderer = Mock(return_value="rendered")
+    monkeypatch.setattr(search_page_routes, "get_search_results", coordinator)
+    monkeypatch.setattr(search_page_routes, "render_template", renderer)
+
+    response = search_counts_client.get("/results/search", query_string=query)
+
+    assert response.status_code == 200
+    assert response.data == b"rendered"
+    coordinator.assert_called_once_with("bucuresti", 2, "Zulu")
+    if search_data is None:
+        renderer.assert_called_once_with(
+            "no_results_found.html", searched_term="bucuresti"
+        )
+    else:
+        renderer.assert_called_once_with(
+            "search_page.html",
+            searched_term="bucuresti",
+            magazine_filter="Zulu",
+            **search_data,
+        )
+    with search_counts_client.session_transaction() as stored:
+        assert stored["s_word"] == "bucuresti"
+    assert not search_sql_statements
 
 
 class TestSearchInputHandling:
@@ -292,8 +331,8 @@ def test_get_results_page_renders_safe_previews(
 ):
     monkeypatch.setitem(test_client.application.config, "RESULTS_PER_PAGE", 2)
     monkeypatch.setattr(
-        "application.search_page.previews.get_magazine_content_details",
-        lambda page_id: content,
+        "application.search_page.search_service.get_magazine_content_details_for_page_ids",
+        lambda page_ids: {page_id: content for page_id in page_ids},
     )
 
     response = test_client.get(
