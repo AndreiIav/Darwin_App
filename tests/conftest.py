@@ -25,44 +25,113 @@ from application import (
 from application.cli_database.cli_data_repository import (
     create_database,
     create_fts_table,
+    create_magazine_details_table,
 )
 from application.search_page import search_page_routes
 from application.search_page.helpers import store_s_word_in_session
-from application.search_page.search_page_data_repository import (
-    get_details_for_searched_term,
-    get_magazine_content_details_for_page_ids,
-    paginate_results,
-)
 
 _SEARCH_FTS_SPECIAL_CHARACTERS = "-_.,„!?;:''"
 
 
 @pytest.fixture(scope="module")
-def test_client():
-    # Set the Testing configuration prior to creating the Flask application
-    os.environ["CONFIG_TYPE"] = "config.TestingConfig"
-    app = init_app()
-
-    # Create a test client using the Flask application configured for testing
-    with app.test_client() as testing_client:
-        # Establish an application context
+def test_corpus_app(tmp_path_factory):
+    """Provide a real application with a module-owned SQLite/FTS test corpus."""
+    database_folder = tmp_path_factory.mktemp("test-corpus")
+    database_path = database_folder / "corpus.db"
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv("CONFIG_TYPE", "config.TestingConfig")
+        app = init_app(
+            {
+                "SQLALCHEMY_DATABASE_URI": f"sqlite:///{database_path.as_posix()}",
+                "DATABASE_FOLDER": database_folder,
+                "CACHE_TYPE": "SimpleCache",
+                "LOG_WITH_GUNICORN": True,
+                "RESULTS_PER_PAGE": 2,
+            }
+        )
+    try:
+        create_database(database_path)
+        with closing(sqlite3.connect(database_path)) as conn:
+            with conn:
+                conn.execute("PRAGMA foreign_keys = 1")
+                conn.executemany(
+                    "INSERT INTO magazines VALUES (?, ?, ?)",
+                    [
+                        (20, "Atlas", "https://example.invalid/atlas"),
+                        (10, "Orion", "https://example.invalid/orion"),
+                    ],
+                )
+                conn.executemany(
+                    "INSERT INTO magazine_year VALUES (?, ?, ?, ?)",
+                    [
+                        (201, 20, "1930", "https://example.invalid/atlas/1930"),
+                        (202, 20, "1931", "https://example.invalid/atlas/1931"),
+                        (101, 10, "1930", "https://example.invalid/orion/1930"),
+                    ],
+                )
+                conn.executemany(
+                    "INSERT INTO magazine_number VALUES (?, ?, ?, ?)",
+                    [
+                        (2001, 201, "Nr.1", "https://example.invalid/atlas/1930/1.pdf"),
+                        (2002, 201, "Nr.2", "https://example.invalid/atlas/1930/2.pdf"),
+                        (2003, 202, "Nr.1", "https://example.invalid/atlas/1931/1.pdf"),
+                        (1001, 101, "Nr.1", "https://example.invalid/orion/1930/1.pdf"),
+                    ],
+                )
+                conn.executemany(
+                    "INSERT INTO magazine_number_content VALUES (?, ?, ?, ?)",
+                    [
+                        (41, 2001, "La Bucuresti se discuta despre scoala.", 1),
+                        (42, 2001, "Un articol despre fotbal si presa_locala.", 2),
+                        (43, 2002, "Stiri din București si din tara.", 1),
+                        (44, 2003, "Andrei Mocioni viziteaza Bucuresti.", 1),
+                        (45, 1001, "Bucuresti are o biblioteca noua.", 3),
+                    ],
+                )
+        create_magazine_details_table(database_path)
+        create_fts_table(database_path, app.config["ACCEPTED_FTS5_SPECIAL_CHARACTERS"])
+        yield app
+    finally:
         with app.app_context():
-            yield testing_client
+            cache.clear()
+            db.session.remove()
+            db.engine.dispose()
 
 
 @pytest.fixture(scope="module")
-def test_cli_app():
-    # Set the Testing configuration prior to creating the Flask application
-    os.environ["CONFIG_TYPE"] = "config.TestingConfig"
+def test_corpus_client(test_corpus_app):
+    """Provide a client and active app context over the module's test corpus."""
+    with test_corpus_app.test_client() as client:
+        with test_corpus_app.app_context():
+            yield client
 
-    app = init_app()
 
-    yield app
+@pytest.fixture(scope="module")
+def test_cli_app(tmp_path_factory):
+    """Provide CLI configuration without a prebuilt database or runtime file paths."""
+    database_folder = tmp_path_factory.mktemp("cli-app")
+    with pytest.MonkeyPatch.context() as environment:
+        environment.setenv("CONFIG_TYPE", "config.TestingConfig")
+        app = init_app(
+            {
+                "SQLALCHEMY_DATABASE_URI": "sqlite://",
+                "DATABASE_FOLDER": database_folder,
+                "CACHE_TYPE": "SimpleCache",
+                "LOG_WITH_GUNICORN": True,
+            }
+        )
+    try:
+        yield app
+    finally:
+        with app.app_context():
+            cache.clear()
+            db.session.remove()
+            db.engine.dispose()
 
 
 @pytest.fixture
 def warm_up_app(tmp_path):
-    """Provide an isolated app with a small SQLite/FTS corpus for warm-up tests."""
+    """Provide an isolated app with a SQLite/FTS corpus for warm-up tests."""
     database_path = tmp_path / "configured.db"
     create_database(database_path)
     with closing(sqlite3.connect(database_path)) as conn:
@@ -95,7 +164,7 @@ def warm_up_app(tmp_path):
 
 @pytest.fixture
 def search_ordering_app(tmp_path):
-    """Provide an active app context with a small corpus for search ordering."""
+    """Provide an active app context with a corpus for search ordering."""
     database_path = tmp_path / "search_ordering.db"
     create_database(database_path)
     with closing(sqlite3.connect(database_path)) as conn:
@@ -146,7 +215,7 @@ def search_ordering_app(tmp_path):
 
 @pytest.fixture
 def search_counts_client(search_ordering_app):
-    """Provide search routes and an isolated cache over the small ordering corpus."""
+    """Provide search routes and an isolated cache over the ordering corpus."""
     app = search_ordering_app
     app.template_folder = str(
         Path(__file__).resolve().parent.parent / "application" / "templates"
@@ -191,11 +260,11 @@ def search_sql_statements(search_ordering_app):
 
 
 @pytest.fixture
-def search_client(test_client):
+def search_client(test_corpus_client):
     """Provide a fresh search client and clear cached results around each test."""
     cache.clear()
     try:
-        with test_client.application.test_client() as client:
+        with test_corpus_client.application.test_client() as client:
             yield client
     finally:
         cache.clear()
@@ -216,7 +285,7 @@ def no_search_work(monkeypatch):
 
 @pytest.fixture
 def database_sources(tmp_path):
-    """Copy the small CSV corpus into a disposable database-builder input folder."""
+    """Copy the test CSV corpus into a disposable database-builder input folder."""
     files_path = tmp_path / "csv"
     files_path.mkdir()
     files_to_tables = [
@@ -322,9 +391,9 @@ def start_app_server():
 
 @pytest.fixture
 def s_word_in_session():
-    # Set the Testing configuration prior to creating the Flask application
-    os.environ["CONFIG_TYPE"] = "config.TestingConfig"
-    app = init_app()
+    """Provide session storage in a request context without database extensions."""
+    app = Flask(__name__)
+    app.config["SECRET_KEY"] = "session-helper-test-key"
 
     with app.test_request_context(
         "/results/search", query_string={"search_box": "fotbal"}
@@ -333,19 +402,11 @@ def s_word_in_session():
 
 
 @pytest.fixture(scope="class")
-def set_up_data_for_previews_for_page_id(test_client):
-    """Provide ordered IDs and content for the existing corpus preview checks."""
+def set_up_data_for_previews_for_page_id():
+    """Provide plain page text for preview checks without application or database I/O."""
     s_word = "andrei mocioni"
-    formatted_s_word = "andrei+mocioni"
-    details_searched_term = get_details_for_searched_term(formatted_s_word)
-    # get only one result by setting per_page = 1
-    paginated_details_for_searched_term = paginate_results(
-        details_searched_term, page=1, per_page=1, error_out=False
-    )
-    page_ids = [result[-1] for result in paginated_details_for_searched_term]
-    content_by_page_id = get_magazine_content_details_for_page_ids(page_ids)
-
-    return s_word, page_ids, content_by_page_id
+    content = "left left left left left Andrei Mocioni right right right right right"
+    return s_word, [101], {101: content}
 
 
 @pytest.fixture

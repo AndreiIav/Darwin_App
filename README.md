@@ -73,24 +73,24 @@ Navigate to 'http://127.0.0.1:5000/' in your favorite web browser to view the we
 Some keywords that will yield results are: 'transilvania', 'bucuresti', 'scoala'.
 
 # Testing
-In order for the tests to run, a SQLite test database with correct data is needed.\
-A test database can be created using this command:\
-`flask database create test`
-
-To run all unit and functional tests:\
+Run all unit and functional tests:\
 `pytest -k "not end-to-end"`
 
-To run end-to-end tests, first install Playwright browsers and dependencies:\
+To run the end-to-end tests:
+Create the test database:\
+`flask --app wsgi_demo database create test`
+
+Install Playwright browsers and dependencies if needed:\
 `playwright install --with-deps`
 
 Run end-to-end tests:\
 `pytest -k end-to-end`
 
-To check the code coverage of the tests:\
-`pytest --cov-report term-missing --cov=application`
+To check unit and functional test coverage without browser/database preparation:\
+`pytest -k "not end-to-end" --cov-report term-missing --cov=application`
 
-The test SQLite database can be deleted using this command:\
-`flask database remove test`
+When no longer needed, the browser-test database can be deleted using:\
+`flask --app wsgi_demo database remove test`
 
 # Key Python Modules Used
 - **Flask**: a micro-framework for web application development

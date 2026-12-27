@@ -4,7 +4,7 @@ from application.search_page.previews import get_previews_for_page_id
 # Tests for get_previews_for_page_id
 class TestGetPreviewsForPageId:
     def test_get_previews_for_page_id_length_of_response_is_correct(
-        self, test_client, set_up_data_for_previews_for_page_id
+        self, set_up_data_for_previews_for_page_id
     ):
         s_word, page_ids, content_by_page_id = set_up_data_for_previews_for_page_id
 
@@ -15,7 +15,7 @@ class TestGetPreviewsForPageId:
         assert len(res) == 1
 
     def test_get_previews_for_page_id_response_type_is_correct(
-        self, test_client, set_up_data_for_previews_for_page_id
+        self, set_up_data_for_previews_for_page_id
     ):
         s_word, page_ids, content_by_page_id = set_up_data_for_previews_for_page_id
 
@@ -28,21 +28,19 @@ class TestGetPreviewsForPageId:
         assert isinstance(res[0][1], str)
 
     def test_get_previews_for_page_id_response_content_is_correct(
-        self, test_client, set_up_data_for_previews_for_page_id
+        self, set_up_data_for_previews_for_page_id
     ):
         s_word, page_ids, content_by_page_id = set_up_data_for_previews_for_page_id
 
         expected_page_id = page_ids[0]
         expected_preview_text = (
-            "<b><i>[...]</i></b> Cojocariu proprietariu. D. <mark>Andrei Mocioni</mark>"
-            + " „ Paulu Vasiciu. oons <b><i>[...]</i></b>"
+            "<b><i>[...]</i></b> left left left left <mark>Andrei Mocioni</mark>"
+            " right right right right <b><i>[...]</i></b>"
         )
 
         res = get_previews_for_page_id(
             page_ids, content_by_page_id, s_word=s_word, preview_length=20
         )
-
-        print(res[0][1])
 
         assert res[0][0] == expected_page_id
         assert res[0][1] == expected_preview_text

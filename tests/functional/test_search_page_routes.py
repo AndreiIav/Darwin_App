@@ -128,17 +128,19 @@ class TestSearchInputHandling:
             assert stored["s_word"] == normalized
 
     @pytest.mark.parametrize(
-        "query",
+        "query, expected_status",
         [
-            {},
-            {"page": 2},
-            {"magazine_filter": "Albina (1866-1876)"},
-            {"magazine_filter": "Albina (1866-1876)", "page": 2},
-            {"page": 23},
-            {"magazine_filter": "Albina (1866-1876)", "page": 4},
+            ({}, 200),
+            ({"page": 2}, 200),
+            ({"magazine_filter": "Atlas"}, 200),
+            ({"magazine_filter": "Atlas", "page": 2}, 200),
+            ({"page": 3}, 404),
+            ({"magazine_filter": "Atlas", "page": 3}, 404),
         ],
     )
-    def test_session_fallback_matches_explicit_search(self, search_client, query):
+    def test_session_fallback_matches_explicit_search(
+        self, search_client, query, expected_status
+    ):
         explicit = search_client.get(
             "/results/search", query_string={"search_box": "Bucuresti", **query}
         )
@@ -147,14 +149,14 @@ class TestSearchInputHandling:
 
         fallback = search_client.get("/results/search", query_string=query)
 
-        assert fallback.status_code == explicit.status_code
+        assert fallback.status_code == explicit.status_code == expected_status
         assert fallback.data == explicit.data
         with search_client.session_transaction() as stored:
             assert stored["s_word"] == "Bucuresti"
 
     def test_filtered_counts_follow_the_effective_session_term(self, search_client):
-        magazine_filter = "Amicul Şcoalei (1925-1935)"
-        for term, expected_count in [("bucuresti", 186), ("fotbal", 1)]:
+        magazine_filter = "Atlas"
+        for term, expected_count in [("bucuresti", 3), ("fotbal", 1)]:
             explicit = search_client.get(
                 "/results/search",
                 query_string={"search_box": term, "magazine_filter": magazine_filter},
@@ -194,29 +196,40 @@ class TestSearchInputHandling:
 
 
 # Tests for /results/
-def test_get_results_page(test_client):
+def test_get_results_page(test_corpus_client):
     s_word = "Bucuresti"
-    response = test_client.get("/results/search", query_string={"search_box": s_word})
+    response = test_corpus_client.get(
+        "/results/search", query_string={"search_box": s_word}
+    )
 
     assert response.status_code == 200
     assert b"Go back to home page" in response.data
     assert b"Number of results displayed by magazine name" in response.data
 
 
-def test_post_results_page(test_client):
+def test_post_results_page(test_corpus_client):
     s_word = "Victor+Babeș"
-    response = test_client.post("/results/search", query_string={"search_box": s_word})
+    response = test_corpus_client.post(
+        "/results/search", query_string={"search_box": s_word}
+    )
 
     assert response.status_code == 405
 
 
-page = [2, 10, 22]
-
-
-@pytest.mark.parametrize("page", page)
-def test_get_results_page_pagination_existent_page(test_client, page):
+@pytest.mark.parametrize(
+    "page, expected_preview",
+    [
+        (1, "La <mark>Bucuresti</mark> se discuta despre scoala."),
+        (2, "Stiri din <mark>București</mark> si din tara."),
+        (4, "<mark>Bucuresti</mark> are o biblioteca noua."),
+    ],
+)
+def test_get_results_page_pagination_existent_page(
+    test_corpus_client, monkeypatch, page, expected_preview
+):
+    monkeypatch.setitem(test_corpus_client.application.config, "RESULTS_PER_PAGE", 1)
     s_word = "Bucuresti"
-    response = test_client.get(
+    response = test_corpus_client.get(
         "/results/search",
         query_string={"search_box": s_word, "page": page},
     )
@@ -224,22 +237,24 @@ def test_get_results_page_pagination_existent_page(test_client, page):
     assert response.status_code == 200
     assert b"Go back to home page" in response.data
     assert b"Number of results displayed by magazine name" in response.data
+    assert response.data.count(b'data-testid="result"') == 1
+    assert expected_preview in response.get_data(as_text=True)
 
 
-def test_get_results_page_pagination_not_existent_page(test_client):
+def test_get_results_page_pagination_not_existent_page(test_corpus_client):
     s_word = "Bucuresti"
-    response = test_client.get(
-        "/results/search", query_string={"search_box": s_word, "page": 23}
+    response = test_corpus_client.get(
+        "/results/search", query_string={"search_box": s_word, "page": 3}
     )
 
     assert response.status_code == 404
 
 
-def test_get_results_page_with_magazine_filter_first_page(test_client):
+def test_get_results_page_with_magazine_filter_first_page(test_corpus_client):
     s_word = "Bucuresti"
-    magazine_filter = "Albina (1866-1876)"
+    magazine_filter = "Atlas"
 
-    response = test_client.get(
+    response = test_corpus_client.get(
         "/results/search",
         query_string={"magazine_filter": magazine_filter, "search_box": s_word},
     )
@@ -249,17 +264,18 @@ def test_get_results_page_with_magazine_filter_first_page(test_client):
     assert b"Go back to all results" in response.data
 
 
-page = [2, 3]
-
-
-@pytest.mark.parametrize("page", page)
+@pytest.mark.parametrize(
+    "page, expected_preview",
+    [(2, "Stiri din <mark>București</mark>"), (3, "Andrei Mocioni viziteaza")],
+)
 def test_get_results_page_with_magazine_filter_pagination_existent_page(
-    test_client, page
+    test_corpus_client, monkeypatch, page, expected_preview
 ):
+    monkeypatch.setitem(test_corpus_client.application.config, "RESULTS_PER_PAGE", 1)
     s_word = "Bucuresti"
-    magazine_filter = "Albina (1866-1876)"
+    magazine_filter = "Atlas"
 
-    response = test_client.get(
+    response = test_corpus_client.get(
         "/results/search",
         query_string={
             "magazine_filter": magazine_filter,
@@ -271,16 +287,19 @@ def test_get_results_page_with_magazine_filter_pagination_existent_page(
     assert response.status_code == 200
     assert b"Go back to home page" in response.data
     assert b"Go back to all results" in response.data
+    assert response.data.count(b'data-testid="result"') == 1
+    assert expected_preview in response.get_data(as_text=True)
 
 
 def test_get_results_page_with_magazine_filter_pagination_not_existent_page(
-    test_client,
+    test_corpus_client, monkeypatch
 ):
+    monkeypatch.setitem(test_corpus_client.application.config, "RESULTS_PER_PAGE", 1)
     s_word = "Bucuresti"
-    magazine_filter = "Albina (1866-1876)"
+    magazine_filter = "Atlas"
     page = 4
 
-    response = test_client.get(
+    response = test_corpus_client.get(
         "/results/search",
         query_string={
             "magazine_filter": magazine_filter,
@@ -292,18 +311,22 @@ def test_get_results_page_with_magazine_filter_pagination_not_existent_page(
     assert response.status_code == 404
 
 
-def test_get_results_page_with_accepted_special_characters(test_client):
+def test_get_results_page_with_accepted_special_characters(test_corpus_client):
     s_word = "-_.,„!?;:'"
-    response = test_client.get("/results/search", query_string={"search_box": s_word})
+    response = test_corpus_client.get(
+        "/results/search", query_string={"search_box": s_word}
+    )
 
     assert response.status_code == 200
     assert b"No results were found for" in response.data
 
 
-def test_get_results_page_with_unaccepted_special_characters(test_client):
+def test_get_results_page_with_unaccepted_special_characters(test_corpus_client):
     s_word = r"()&/\|~{}[]+=<>"
 
-    response = test_client.get("/results/search", query_string={"search_box": s_word})
+    response = test_corpus_client.get(
+        "/results/search", query_string={"search_box": s_word}
+    )
 
     assert response.status_code == 200
     assert (
@@ -327,15 +350,15 @@ def test_get_results_page_with_unaccepted_special_characters(test_client):
     ],
 )
 def test_get_results_page_renders_safe_previews(
-    test_client, monkeypatch, content, expected_preview
+    test_corpus_client, monkeypatch, content, expected_preview
 ):
-    monkeypatch.setitem(test_client.application.config, "RESULTS_PER_PAGE", 2)
+    monkeypatch.setitem(test_corpus_client.application.config, "RESULTS_PER_PAGE", 2)
     monkeypatch.setattr(
         "application.search_page.search_service.get_magazine_content_details_for_page_ids",
         lambda page_ids: {page_id: content for page_id in page_ids},
     )
 
-    response = test_client.get(
+    response = test_corpus_client.get(
         "/results/search", query_string={"search_box": "bucuresti"}
     )
 

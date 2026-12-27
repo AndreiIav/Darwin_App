@@ -30,12 +30,12 @@ jobs:
     - name: Lint with Ruff
       run: |
         ruff check --output-format=github .
-    - name: Create test database
-      run: |
-        flask database create test
     - name: Run unit and functional tests
       run : |
         pytest -k "not end-to-end"
+    - name: Create browser-test database
+      run: |
+        flask --app wsgi_demo database create test
     - name: Run end-to-end tests on all browsers
       run: |
         pytest --browser chromium --browser webkit --browser firefox -k end-to-end

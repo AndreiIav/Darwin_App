@@ -69,53 +69,38 @@ def test_filtered_order_replaces_existing_base_query_order(search_ordering_app):
 
 # Tests for get_details_for_searched_term
 class TestGetDetailsForSearchedTerm:
-    def test_get_details_for_searched_term_gets_correct_data(self, test_client):
-        s_word = "fotbal"
-        expected_magazine_name = "Amicul Şcoalei (1925-1935)"
-        expected_year = "ANUL 1930"
-        expected_number = "Nr.23-24"
-        expected_page = 8
-        expected_link = "https://documente.bcucluj.ro/web/bibdigit/periodice/amiculscoalei/1930/BCUCLUJ_FP_279091_1930_006_023_024.pdf"
-        expected_rowid = 10708
+    def test_get_details_for_searched_term_gets_correct_data(self, test_corpus_client):
+        assert list(get_details_for_searched_term("fotbal")) == [
+            ("Atlas", "1930", "Nr.1", 2, "https://example.invalid/atlas/1930/1.pdf", 42)
+        ]
 
-        details_for_searched_term = get_details_for_searched_term(s_word)
-
-        for name, year, number, page, link, rowid in details_for_searched_term:
-            assert name == expected_magazine_name
-            assert year == expected_year
-            assert number == expected_number
-            assert page == expected_page
-            assert link == expected_link
-            assert rowid == expected_rowid
-
-    def test_type_of_get_details_for_searched_term(self, test_client):
+    def test_type_of_get_details_for_searched_term(self, test_corpus_client):
         s_word = "fotbal"
         details_for_searched_term = get_details_for_searched_term(s_word)
 
         assert isinstance(details_for_searched_term, flask_sqlalchemy.query.Query)
 
-    def test_response_details_of_get_details_for_searched_term(self, test_client):
+    def test_response_details_of_get_details_for_searched_term(
+        self, test_corpus_client
+    ):
         s_word = "fotbal"
-        details_for_searched_term = get_details_for_searched_term(s_word)
+        details_for_searched_term = list(get_details_for_searched_term(s_word))
 
-        assert len(list(details_for_searched_term)) == 1
-
-        for row in details_for_searched_term:
-            assert len(row) == 6
-
-        for name, year, number, page, link, rowid in details_for_searched_term:
-            assert isinstance(name, str)
-            assert isinstance(year, str)
-            assert isinstance(number, str)
-            assert isinstance(page, int)
-            assert isinstance(link, str)
-            assert isinstance(rowid, int)
+        assert len(details_for_searched_term) == 1
+        assert len(details_for_searched_term[0]) == 6
+        name, year, number, page, link, rowid = details_for_searched_term[0]
+        assert isinstance(name, str)
+        assert isinstance(year, str)
+        assert isinstance(number, str)
+        assert isinstance(page, int)
+        assert isinstance(link, str)
+        assert isinstance(rowid, int)
 
 
 # Tests for get_distinct_magazine_names_and_count_for_searched_term
 class TestGetDistinctMagazineNamesAndCountForSearchedTerm:
     def test_type_of_get_distinct_magazine_names_and_count_for_searched_term(
-        self, test_client
+        self, test_corpus_client
     ):
         s_word = "Bucuresti"
         # get a flask_sqlalchemy.query.Query object with all details for
@@ -131,7 +116,7 @@ class TestGetDistinctMagazineNamesAndCountForSearchedTerm:
         assert isinstance(magazine_names_and_count, flask_sqlalchemy.query.Query)
 
     def test_get_distinct_magazine_names_and_count_for_searched_term_gets_correct_data(
-        self, test_client
+        self, test_corpus_client
     ):
         s_word = "Bucuresti"
         # get a flask_sqlalchemy.query.Query object with all details for
@@ -144,8 +129,8 @@ class TestGetDistinctMagazineNamesAndCountForSearchedTerm:
             )
         )
         expected_result = [
-            ("Albina (1866-1876)", 26),
-            ("Amicul Şcoalei (1925-1935)", 186),
+            ("Atlas", 3),
+            ("Orion", 1),
         ]
 
         assert list(magazine_names_and_count) == expected_result
@@ -155,12 +140,12 @@ class TestGetDistinctMagazineNamesAndCountForSearchedTerm:
 class TestGetDetailsForSpecificMagazineForSearchedTerm:
     def test_instance_of_get_details_for_specific_magazinese_for_searched_term(
         self,
-        test_client,
+        test_corpus_client,
     ):
         s_word = "Bucuresti"
         # get a flask_sqlalchemy.query.Query object to be filtered
         details_for_searched_term = get_details_for_searched_term(s_word)
-        magazine_filter = "Albina (1866-1876)"
+        magazine_filter = "Atlas"
 
         details_for_searched_term_specific_magazine = (
             get_details_for_searched_term_for_specific_magazine(
@@ -172,30 +157,33 @@ class TestGetDetailsForSpecificMagazineForSearchedTerm:
             details_for_searched_term_specific_magazine, flask_sqlalchemy.query.Query
         )
 
+    @pytest.mark.parametrize(
+        "magazine_filter, expected_ids",
+        [("Atlas", [41, 43, 44]), ("Orion", [45]), ("Unknown", [])],
+    )
     def test_filtering_works_for_get_details_for_searched_term_for_specific_magazine(
         self,
-        test_client,
+        test_corpus_client,
+        magazine_filter,
+        expected_ids,
     ):
         s_word = "Bucuresti"
         # get a flask_sqlalchemy.query.Query object to be filtered
         details_for_searched_term = get_details_for_searched_term(s_word)
-        magazine_filter = "Albina (1866-1876)"
-
         details_for_searched_term_for_specific_magazine = (
             get_details_for_searched_term_for_specific_magazine(
                 details_for_searched_term, magazine_filter
             )
         )
 
-        assert len(list(details_for_searched_term_for_specific_magazine)) == 26
-
-        for row in details_for_searched_term_for_specific_magazine:
-            assert row[0] == magazine_filter
+        rows = list(details_for_searched_term_for_specific_magazine)
+        assert [row[-1] for row in rows] == expected_ids
+        assert [row[0] for row in rows] == [magazine_filter] * len(expected_ids)
 
 
 # Tests for paginate_results
 class TestPaginateResults:
-    def test_type_of_paginate_results(self, test_client):
+    def test_type_of_paginate_results(self, test_corpus_client):
         s_word = "Bucuresti"
         # get a flask_sqlalchemy.query.Query object to be paginated
         details_for_searched_term = get_details_for_searched_term(s_word)
@@ -212,15 +200,14 @@ class TestPaginateResults:
             flask_sqlalchemy.pagination.QueryPagination,
         )
 
-    pages = [1, 22]
-
-    @pytest.mark.parametrize("pages", pages)
-    def test_paginate_results_returns_correct_page(self, test_client, pages):
+    @pytest.mark.parametrize("page, expected_ids", [(1, [41, 43, 44]), (2, [45])])
+    def test_paginate_results_returns_correct_page(
+        self, test_corpus_client, page, expected_ids
+    ):
         s_word = "Bucuresti"
         # get a flask_sqlalchemy.query.Query object to be paginated
         details_for_searched_term = get_details_for_searched_term(s_word)
-        page = pages
-        per_page = current_app.config["RESULTS_PER_PAGE"]
+        per_page = 3
         error_out = False
 
         paginated_details_for_searched_word = paginate_results(
@@ -228,32 +215,41 @@ class TestPaginateResults:
         )
 
         assert paginated_details_for_searched_word.page == page
+        assert paginated_details_for_searched_word.pages == 2
+        assert paginated_details_for_searched_word.total == 4
+        assert [
+            row[-1] for row in paginated_details_for_searched_word.items
+        ] == expected_ids
 
-    results_per_page = [1, 10, 11, 200]
-
-    @pytest.mark.parametrize("per_page", results_per_page)
+    @pytest.mark.parametrize(
+        "per_page, expected_ids",
+        [(1, [41]), (2, [41, 43]), (3, [41, 43, 44]), (200, [41, 43, 44, 45])],
+    )
     def test_paginate_results_returns_correct_number_of_results_per_page(
-        self, test_client, per_page
+        self, test_corpus_client, per_page, expected_ids
     ):
         s_word = "Bucuresti"
         # get a flask_sqlalchemy.query.Query object to be paginated
         details_for_searched_term = get_details_for_searched_term(s_word)
         page = 1
-        per_page = per_page
         error_out = False
 
         paginated_details_for_searched_word = paginate_results(
             details_for_searched_term, page, per_page, error_out
         )
 
-        assert len(paginated_details_for_searched_word.items) == per_page
+        assert [
+            row[-1] for row in paginated_details_for_searched_word.items
+        ] == expected_ids
 
-    def test_paginate_results_error_out_true_not_existing_page(self, test_client):
+    def test_paginate_results_error_out_true_not_existing_page(
+        self, test_corpus_client
+    ):
         s_word = "Bucuresti"
         # get a flask_sqlalchemy.query.Query object to be paginated
         details_for_searched_term = get_details_for_searched_term(s_word)
-        page = 2000
-        per_page = 10
+        page = 3
+        per_page = 3
         error_out = True
 
         with pytest.raises(werkzeug.exceptions.NotFound) as err:
@@ -261,14 +257,20 @@ class TestPaginateResults:
 
         assert "404 Not Found" in str(err.value)
 
-    def test_paginate_results_error_out_false_not_existing_page(self, test_client):
+    def test_paginate_results_error_out_false_not_existing_page(
+        self, test_corpus_client
+    ):
         s_word = "Bucuresti"
         details_for_searched_term = get_details_for_searched_term(s_word)
-        page = 2000
-        per_page = 10
+        page = 3
+        per_page = 3
         error_out = False
 
-        paginate_results(details_for_searched_term, page, per_page, error_out)
+        results = paginate_results(details_for_searched_term, page, per_page, error_out)
+        assert results.items == []
+        assert results.page == 3
+        assert results.pages == 2
+        assert results.total == 4
 
 
 # Tests for get_magazine_content_details
@@ -298,7 +300,9 @@ def test_single_page_content_lookup_fetches_existing_content_once(
 
 
 class TestGetMagazineContentDetails:
-    def test_get_magazine_content_details_with_no_parameter_passed(self, test_client):
+    def test_get_magazine_content_details_with_no_parameter_passed(
+        self, test_corpus_client
+    ):
         assert get_magazine_content_details() == ""
 
     invalid_parameters = ["a", False, 3.14]
@@ -306,17 +310,18 @@ class TestGetMagazineContentDetails:
     @pytest.mark.parametrize("invalid_parameters", invalid_parameters)
     def test_get_magazine_content_details_with_invalid_parameters_type(
         self,
-        test_client,
+        test_corpus_client,
         invalid_parameters,
     ):
         assert get_magazine_content_details(invalid_parameters) == ""
 
-    def test_get_magazine_content_details_with_inexistent_rowid(self, test_client):
+    def test_get_magazine_content_details_with_inexistent_rowid(
+        self, test_corpus_client
+    ):
         assert get_magazine_content_details(0) == ""
 
-    def test_get_magazine_content_details_with_existent_rowid(self, test_client):
-        page_id = 1989
+    def test_get_magazine_content_details_with_existent_rowid(self, test_corpus_client):
+        page_id = 43
         content_details = get_magazine_content_details(page_id)
 
-        assert len(content_details) == 11544
-        assert " si romanii remanu espusi fatalităţilor!" in content_details
+        assert content_details == "Stiri din București si din tara."

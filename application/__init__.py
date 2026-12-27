@@ -23,12 +23,15 @@ cache = Cache()
 # ----------------------------
 
 
-def init_app():
+def init_app(config_overrides=None):
+    """Create the configured application, applying overrides before extensions."""
     app = Flask(__name__)
 
     # Configure the Flask application
     config_type = os.getenv("CONFIG_TYPE", default="config.DevelopmentConfig")
     app.config.from_object(config_type)
+    if config_overrides is not None:
+        app.config.update(config_overrides)
 
     initialize_extensions(app)
     register_blueprints(app)
