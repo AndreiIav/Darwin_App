@@ -3,9 +3,12 @@ import os
 import sqlite3
 import subprocess
 import tempfile
-import time
 from contextlib import closing
+from http.client import HTTPConnection
 from pathlib import Path
+from time import monotonic, sleep
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from flask import Flask
@@ -244,26 +247,77 @@ def failed_cleanup(monkeypatch):
         original_cleanup(directory)
 
 
+@pytest.fixture
+def browser_server_fakes(monkeypatch):
+    """Control the server fixture's process, HTTP responses and clock in unit tests."""
+    state = SimpleNamespace(now=0.0, sleeps=[], process=Mock())
+    state.process.poll.return_value = None
+    state.popen = Mock(return_value=state.process)
+    state.response = MagicMock(status=200)
+    state.response.__enter__.return_value = state.response
+    state.connection = Mock()
+    state.connection.getresponse.return_value = state.response
+    state.http = Mock(return_value=state.connection)
+
+    def advance(seconds):
+        state.sleeps.append(seconds)
+        state.now += seconds
+
+    monkeypatch.delenv("FLASK_RUN_PORT", raising=False)
+    monkeypatch.setenv("CONFIG_TYPE", "config.TestingConfig")
+    monkeypatch.setattr(subprocess, "Popen", state.popen)
+    monkeypatch.setattr(f"{__name__}.HTTPConnection", state.http)
+    monkeypatch.setattr(f"{__name__}.monotonic", lambda: state.now)
+    monkeypatch.setattr(f"{__name__}.sleep", advance)
+    state.server = start_app_server.__wrapped__()
+    try:
+        yield state
+    finally:
+        state.server.close()
+
+
 @pytest.fixture(scope="module")
 def start_app_server():
-    # Specify the port for the Flask app to run on
-    port = os.environ.get("FLASK_RUN_PORT", 5001)  # Default to 5001 if not set
-
-    # Set the Testing configuration prior to starting the app server
+    """Share a Flask server after its home page is ready, then clean it up."""
+    port = int(os.environ.get("FLASK_RUN_PORT", 5001))
     os.environ["CONFIG_TYPE"] = "config.TestingConfig"
-
-    # Start the Flask app in a subprocess with the specified port
     process = subprocess.Popen(["flask", "run", "--port", str(port)])
-    # Wait a few seconds for the server to start
-    time.sleep(1)
+    try:
+        deadline = monotonic() + 30
+        while True:
+            return_code = process.poll()
+            if return_code is not None:
+                pytest.fail(
+                    f"Flask exited before becoming ready; exit code {return_code}"
+                )
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                pytest.fail("Home page did not become ready within 30 seconds")
+            try:
+                with closing(
+                    HTTPConnection("localhost", port, timeout=min(1, remaining))
+                ) as connection:
+                    connection.request("GET", "/")
+                    with connection.getresponse() as response:
+                        if response.status != 200:
+                            pytest.fail(f"Home page returned HTTP {response.status}")
+                if monotonic() < deadline:
+                    break
+            except OSError:
+                pass
+            remaining = deadline - monotonic()
+            if remaining > 0:
+                sleep(min(0.1, remaining))
 
-    server_address = f"http://localhost:{port}"
-
-    yield server_address
-
-    # Terminate the Flask app after tests are done
-    process.terminate()
-    process.wait()
+        yield f"http://localhost:{port}"
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
 
 
 @pytest.fixture
