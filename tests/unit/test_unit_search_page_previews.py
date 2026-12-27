@@ -1,3 +1,5 @@
+from itertools import product
+
 import pytest
 from markupsafe import Markup
 
@@ -8,6 +10,7 @@ from application.search_page.previews import (
     get_all_start_and_end_indexes_for_preview_substrings,
     get_distinct_s_word_variants,
     get_indexes_for_highlighting_s_word,
+    get_match_spans_for_highlighting_s_word,
     get_preview_string,
     get_previews_for_page_id,
     merge_overlapping_preview_substrings,
@@ -205,29 +208,108 @@ class TestGetIndexesForHighlightingSWord:
         assert get_indexes_for_highlighting_s_word(s_word, content) == [10, 105, 165]
 
 
+# Tests for Unicode match coordinates
+@pytest.mark.parametrize(
+    "s_word, content, expected_spans",
+    [
+        ("darwin", "Darwin darwin", [(0, 6), (7, 13)]),
+        ("BABES", "Babeș Babes", [(0, 5), (6, 11)]),
+        ("aaaa", "aaaaaa", [(0, 4)]),
+        ("darwin", "İ darwin", [(2, 8)]),
+        ("darwin", "İ DARWIN İ Darwin", [(2, 8), (11, 17)]),
+        ("darwin", "İ" * 220 + " darwin", [(221, 227)]),
+        ("İabc", "i\u0307abc end", [(0, 5)]),
+        ("i\u0307abc", "İabc end", [(0, 4)]),
+        ("İabc", "İabc and i\u0307abc", [(0, 4), (9, 14)]),
+        ("İİ", "İİİİ", [(0, 2), (2, 4)]),
+        ("i", "İ i İ", [(0, 1), (2, 3), (4, 5)]),
+        ("ΟΣ", "İ ΟΣ", [(2, 4)]),
+        ("sand", "ſand", []),
+        ("strasse", "Straße", []),
+        ("darwin", "", []),
+        ("absent", "İ darwin", []),
+    ],
+)
+def test_match_spans_use_source_coordinates_and_existing_normalization(
+    s_word, content, expected_spans
+):
+    spans = get_match_spans_for_highlighting_s_word(s_word, content)
+
+    assert spans == expected_spans
+    assert all(0 <= start < end <= len(content) for start, end in spans)
+    assert get_indexes_for_highlighting_s_word(s_word, content) == [
+        start for start, _ in expected_spans
+    ]
+
+
+@pytest.mark.parametrize(
+    "content, term, context, expected_preview",
+    [
+        ("İ darwin", "darwin", 200, "İ <mark>darwin</mark>"),
+        ("İ    Darwin", "darwin", 200, "İ <mark>Darwin</mark>"),
+        (
+            "İabc and i\u0307abc tail",
+            "İabc",
+            200,
+            "<mark>İabc</mark> and <mark>i\u0307abc</mark> tail",
+        ),
+        (
+            "İ" * 220 + " darwin",
+            "darwin",
+            1,
+            "<b><i>[...]</i></b> <mark>darwin</mark>",
+        ),
+        (
+            "abci\u0307 tail",
+            "abcİ",
+            0,
+            "<mark>abci\u0307</mark> <b><i>[...]</i></b>",
+        ),
+        (
+            "İ darwin <script>bad</script>",
+            "darwin",
+            200,
+            "İ <mark>darwin</mark> &lt;script&gt;bad&lt;/script&gt;",
+        ),
+    ],
+)
+def test_unicode_previews_use_complete_source_matches(
+    content, term, context, expected_preview
+):
+    previews = get_previews_for_page_id([42], {42: content}, term, context)
+
+    assert previews == [[42, expected_preview]]
+    assert isinstance(previews[0][1], Markup)
+
+
+def test_distinct_variants_use_each_source_span_length():
+    content = "İabc and i\u0307abc and İabc"
+    spans = get_match_spans_for_highlighting_s_word("İabc", content)
+
+    assert get_distinct_s_word_variants(spans, content) == ["İabc", "i\u0307abc"]
+
+
 # Tests for get_distinct_s_word_variants
 class TestGetDistinctSWordsVariants:
     def test_get_distinct_s_word_variants_with_term_differing_in_letter_case(
         self,
     ):
         content = "Darwin darwin Darwin DARWIN"
-        s_word_string_length = 6
-        indexes_for_highlighting_s_word = [0, 7, 14, 21]
+        match_spans = [(0, 6), (7, 13), (14, 20), (21, 27)]
 
-        assert get_distinct_s_word_variants(
-            indexes_for_highlighting_s_word, content, s_word_string_length
-        ) == ["Darwin", "darwin", "DARWIN"]
+        assert get_distinct_s_word_variants(match_spans, content) == [
+            "Darwin",
+            "darwin",
+            "DARWIN",
+        ]
 
     def test_get_distinct_s_word_variants_with_term_differing_in_diacritics(
         self,
     ):
         content = "Babeș Babes Babeș Babes"
-        s_word_string_length = 5
-        indexes_for_highlighting_s_word = [0, 6, 12, 18]
+        match_spans = [(0, 5), (6, 11), (12, 17), (18, 23)]
 
-        assert get_distinct_s_word_variants(
-            indexes_for_highlighting_s_word, content, s_word_string_length
-        ) == ["Babeș", "Babes"]
+        assert get_distinct_s_word_variants(match_spans, content) == ["Babeș", "Babes"]
 
 
 # Tests for add_html_mark_tags_to_the_searched_term
@@ -333,7 +415,9 @@ class TestGetAllStartAndEndIndexesForPreviewSubstrings:
 
         assert (
             get_all_start_and_end_indexes_for_preview_substrings(
-                content, preview_length, s_word_string_length, indexes
+                content,
+                preview_length,
+                [(index, index + s_word_string_length) for index in indexes],
             )
             == expected_result
         )
@@ -346,11 +430,13 @@ class TestGetAllStartAndEndIndexesForPreviewSubstrings:
         s_word_string_lenth = len("Darwin")
         indexes = [47]
 
-        expected_result = [[indexes[0] - preview_length, len(content) + preview_length]]
+        expected_result = [[indexes[0] - preview_length, len(content)]]
 
         assert (
             get_all_start_and_end_indexes_for_preview_substrings(
-                content, preview_length, s_word_string_lenth, indexes
+                content,
+                preview_length,
+                [(index, index + s_word_string_lenth) for index in indexes],
             )
             == expected_result
         )
@@ -372,7 +458,9 @@ class TestGetAllStartAndEndIndexesForPreviewSubstrings:
 
         assert (
             get_all_start_and_end_indexes_for_preview_substrings(
-                content, preview_length, s_word_string_length, indexes
+                content,
+                preview_length,
+                [(index, index + s_word_string_length) for index in indexes],
             )
             == expected_result
         )
@@ -389,7 +477,9 @@ class TestGetAllStartAndEndIndexesForPreviewSubstrings:
 
         assert (
             get_all_start_and_end_indexes_for_preview_substrings(
-                content, preview_length, s_word_string_length, indexes
+                content,
+                preview_length,
+                [(index, index + s_word_string_length) for index in indexes],
             )
             == expected_result
         )
@@ -406,7 +496,9 @@ class TestGetAllStartAndEndIndexesForPreviewSubstrings:
 
         assert (
             get_all_start_and_end_indexes_for_preview_substrings(
-                content, preview_length, s_word_string_length, indexes
+                content,
+                preview_length,
+                [(index, index + s_word_string_length) for index in indexes],
             )
             == expected_result
         )
@@ -427,7 +519,9 @@ class TestGetAllStartAndEndIndexesForPreviewSubstrings:
 
         assert (
             get_all_start_and_end_indexes_for_preview_substrings(
-                content, preview_length, s_word_string_length, indexes
+                content,
+                preview_length,
+                [(index, index + s_word_string_length) for index in indexes],
             )
             == expected_result
         )
@@ -436,8 +530,8 @@ class TestGetAllStartAndEndIndexesForPreviewSubstrings:
         (5, [[0, 12], [51, 70], [97, 122], [183, 201]]),
         (15, [[0, 30], [38, 80], [89, 133], [172, 214]]),
         (25, [[0, 31], [31, 88], [81, 140], [161, 221]]),
-        (100, [[0, 107], [0, 168], [7, 214], [89, 294]]),
-        (200, [[0, 206], [0, 261], [0, 314], [0, 394]]),
+        (100, [[0, 107], [0, 168], [7, 214], [89, 221]]),
+        (200, [[0, 206], [0, 221], [0, 221], [0, 221]]),
     ]
 
     @pytest.mark.parametrize("preview_length, expected_result", preview_lengths)
@@ -456,10 +550,142 @@ class TestGetAllStartAndEndIndexesForPreviewSubstrings:
 
         assert (
             get_all_start_and_end_indexes_for_preview_substrings(
-                content, preview_length, s_word_string_length, indexes
+                content,
+                preview_length,
+                [(index, index + s_word_string_length) for index in indexes],
             )
             == expected_result
         )
+
+
+# Tests for bounded preview windows
+@pytest.mark.parametrize(
+    "content, term, context, expected_windows",
+    [
+        ("darwin " + "x" * 199, "darwin", 200, [[0, 206]]),
+        ("darwin " + "x" * 203, "darwin", 200, [[0, 210]]),
+        ("darwin abc", "darwin", 200, [[0, 10]]),
+        ("darwin", "darwin", 0, [[0, 6]]),
+        ("darwin", "darwin", 200, [[0, 6]]),
+        ("alpha darwin", "darwin", 200, [[0, 12]]),
+        ("darwinism rest", "darwin", 0, [[0, 9]]),
+        ("abcdefghdarwin end", "darwin", 0, [[0, 14]]),
+        (
+            "x" * 250 + "darwin" + "x" * 10 + " darwin",
+            "darwin",
+            200,
+            [[0, 273], [0, 273]],
+        ),
+        ("İ" * 220 + " darwin", "darwin", 200, [[0, 227]]),
+        ("-darwin examples", "-darwin", 200, [[0, 16]]),
+        ("prefix -darwin suffix", "-darwin", 0, [[7, 14]]),
+        ("(darwin)", "darwin", 200, [[1, 8]]),
+        ("!!darwin", "darwin", 200, [[1, 8]]),
+        (" darwin ", "darwin", 200, [[1, 8]]),
+        ("alpha darwin, omega.", "darwin", 1, [[6, 13]]),
+        ("İ darwin", "darwin", 10000, [[0, 8]]),
+        ("....", "....", 0, [[0, 4]]),
+        ("", "darwin", 200, []),
+        ("alpha", "darwin", 200, []),
+    ],
+)
+def test_preview_windows_stay_in_bounds_and_contain_complete_matches(
+    content, term, context, expected_windows
+):
+    spans = get_match_spans_for_highlighting_s_word(term, content)
+
+    windows = get_all_start_and_end_indexes_for_preview_substrings(
+        content, context, spans
+    )
+
+    assert windows == expected_windows
+    assert len(windows) == len(spans)
+    for (match_start, match_end), (start, end) in zip(spans, windows):
+        assert 0 <= start <= match_start < match_end <= end <= len(content)
+
+
+@pytest.mark.parametrize(
+    "content, term, context, expected_preview",
+    [
+        (
+            "darwin " + "x" * 199,
+            "darwin",
+            200,
+            "<mark>darwin</mark> " + "x" * 199,
+        ),
+        (
+            "darwin " + "x" * 203,
+            "darwin",
+            200,
+            "<mark>darwin</mark> " + "x" * 203,
+        ),
+        (
+            "x" * 250 + "darwin" + "x" * 10 + " darwin",
+            "darwin",
+            200,
+            "x" * 250 + "<mark>darwin</mark>" + "x" * 10 + " <mark>darwin</mark>",
+        ),
+        (
+            "İ" * 220 + " darwin",
+            "darwin",
+            200,
+            "İ" * 220 + " <mark>darwin</mark>",
+        ),
+        ("-darwin examples", "-darwin", 200, "<mark>-darwin</mark> examples"),
+        (
+            "prefix -darwin suffix",
+            "-darwin",
+            0,
+            "<b><i>[...]</i></b> <mark>-darwin</mark> <b><i>[...]</i></b>",
+        ),
+        ("darwin", "darwin", 0, "<mark>darwin</mark>"),
+        (
+            "(darwin)",
+            "darwin",
+            200,
+            "<b><i>[...]</i></b> <mark>darwin</mark>)",
+        ),
+        (
+            "alpha darwin, omega.",
+            "darwin",
+            1,
+            "<b><i>[...]</i></b> <mark>darwin</mark>, <b><i>[...]</i></b>",
+        ),
+        (
+            "darwin <script>bad</script>",
+            "darwin",
+            200,
+            "<mark>darwin</mark> &lt;script&gt;bad&lt;/script&gt;",
+        ),
+    ],
+)
+def test_boundary_previews_retain_matches_words_and_omission_markers(
+    content, term, context, expected_preview
+):
+    previews = get_previews_for_page_id([42], {42: content}, term, context)
+
+    assert previews == [[42, expected_preview]]
+    assert isinstance(previews[0][1], Markup)
+
+
+@pytest.mark.parametrize("context", [0, 1, 2, 5, 200, 10000])
+def test_generated_windows_preserve_all_matches_across_boundary_combinations(context):
+    for prefix, middle, suffix in product(("", " ", ".", "abc", "longword"), repeat=3):
+        content = replace_multiple_extra_white_spaces_with_just_one(
+            prefix + "term" + middle + "term" + suffix
+        )
+        spans = get_match_spans_for_highlighting_s_word("term", content)
+        assert len(spans) == 2
+        windows = get_all_start_and_end_indexes_for_preview_substrings(
+            content, context, spans
+        )
+
+        assert len(windows) == len(spans)
+        for (match_start, match_end), (start, end) in zip(spans, windows):
+            assert 0 <= start <= match_start < match_end <= end <= len(content)
+        assert [end for _, end in windows] == sorted(end for _, end in windows)
+        preview = get_previews_for_page_id([1], {1: content}, "term", context)[0][1]
+        assert preview.count("<mark>term</mark>") == 2
 
 
 # Tests for merge_overlapping_preview_substrings

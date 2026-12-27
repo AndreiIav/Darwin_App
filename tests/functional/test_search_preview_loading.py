@@ -118,3 +118,44 @@ def test_missing_content_uses_fallback_on_the_matching_result_only(
     assert b"preview not available" in result_blocks[1]
     assert b"preview not available" not in result_blocks[2]
     assert response.data.count(b"<mark>bucuresti</mark>") == 2
+
+
+@pytest.mark.parametrize(
+    "content, term, expected_preview",
+    [
+        (
+            "İ darwin <script>bad</script>",
+            "darwin",
+            "İ <mark>darwin</mark> &lt;script&gt;bad&lt;/script&gt;",
+        ),
+        (
+            "İabc and i\u0307abc <b>OCR</b>",
+            "İabc",
+            "<mark>İabc</mark> and <mark>i\u0307abc</mark> &lt;b&gt;OCR&lt;/b&gt;",
+        ),
+    ],
+)
+def test_rendered_unicode_previews_keep_source_positions_and_query_counts(
+    search_counts_client, search_sql_statements, content, term, expected_preview
+):
+    with db.engine.begin() as conn:
+        conn.exec_driver_sql(
+            "INSERT INTO magazine_number_content VALUES (100, 1, ?, 2)", (content,)
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO magazine_number_content_fts(rowid, magazine_content) VALUES (100, ?)",
+            (content,),
+        )
+
+    for request_number in range(2):
+        search_sql_statements.clear()
+        response = search_counts_client.get(
+            "/results/search", query_string={"search_box": term}
+        )
+
+        assert response.status_code == 200
+        assert response.data.count(b'data-testid="preview_content"') == 1
+        html = response.get_data(as_text=True)
+        assert expected_preview in html
+        assert "<script>bad</script>" not in html
+        assert len(search_sql_statements) == (3 if request_number == 0 else 2)

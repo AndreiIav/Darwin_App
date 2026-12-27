@@ -31,6 +31,8 @@ from application.search_page.search_page_data_repository import (
     paginate_results,
 )
 
+_SEARCH_FTS_SPECIAL_CHARACTERS = "-_.,„!?;:''"
+
 
 @pytest.fixture(scope="module")
 def test_client():
@@ -126,7 +128,7 @@ def search_ordering_app(tmp_path):
             conn.execute(
                 "INSERT INTO magazine_number_content VALUES (5, 3, 'unmatched', 1)"
             )
-    create_fts_table(database_path)
+    create_fts_table(database_path, _SEARCH_FTS_SPECIAL_CHARACTERS)
 
     app = Flask(__name__)
     app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{database_path.as_posix()}"
@@ -152,7 +154,7 @@ def search_counts_client(search_ordering_app):
         WTF_CSRF_ENABLED=False,
         CACHE_TYPE="SimpleCache",
         CACHE_DEFAULT_TIMEOUT=300,
-        ACCEPTED_FTS5_SPECIAL_CHARACTERS="-_.,„!?;:''",
+        ACCEPTED_FTS5_SPECIAL_CHARACTERS=_SEARCH_FTS_SPECIAL_CHARACTERS,
         PREVIEW_SUBSTRING_LENGTH=200,
         RESULTS_PER_PAGE=3,
         ERROR_OUT=True,

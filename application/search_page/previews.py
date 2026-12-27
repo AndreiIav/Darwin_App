@@ -39,21 +39,14 @@ def get_previews_for_page_id(page_ids, content_by_page_id, s_word, preview_lengt
         content = content_by_page_id.get(page_id, "")
         content = replace_multiple_extra_white_spaces_with_just_one(content)
 
-        s_word_string_length = len(s_word)
-
-        indexes_for_highlighting_s_word = get_indexes_for_highlighting_s_word(
-            s_word, content
-        )
-        distinct_s_word_variants = get_distinct_s_word_variants(
-            indexes_for_highlighting_s_word, content, s_word_string_length
-        )
+        match_spans = get_match_spans_for_highlighting_s_word(s_word, content)
+        distinct_s_word_variants = get_distinct_s_word_variants(match_spans, content)
 
         preview_substrings_start_end_indexes = (
             get_all_start_and_end_indexes_for_preview_substrings(
                 content,
                 preview_length,
-                s_word_string_length,
-                indexes_for_highlighting_s_word,
+                match_spans,
             )
         )
         preview_substring_indexes = merge_overlapping_preview_substrings(
@@ -177,32 +170,57 @@ def get_indexes_for_highlighting_s_word(s_word, content):
         the starting indexes of each occurrence of the searched term.
     """
 
-    formatted_content_string = convert_diacritics_to_basic_latin_characters(
-        content
-    ).lower()
+    return [
+        start for start, _ in get_match_spans_for_highlighting_s_word(s_word, content)
+    ]
+
+
+def get_match_spans_for_highlighting_s_word(s_word, content):
+    """Return source-text spans for non-overlapping normalized matches.
+
+    Matching retains the existing diacritic translation and whole-string lower
+    conversion. Lowercase expansions are mapped back to their source characters
+    so both endpoints refer to content, rather than the normalized copy.
+    """
+    translated_content = convert_diacritics_to_basic_latin_characters(content)
+    formatted_content_string = translated_content.lower()
     formatted_s_word = convert_diacritics_to_basic_latin_characters(s_word).lower()
-    s_word_string_length = len(s_word)
+    if not formatted_s_word:
+        return []
 
-    indexes_for_highlighting_s_word = []
-    find_s_word = formatted_content_string.find(formatted_s_word)
-
-    while find_s_word > -1:
-        indexes_for_highlighting_s_word.append(find_s_word)
-        current_last_index = indexes_for_highlighting_s_word[-1]
-        index_content_string = formatted_content_string[
-            current_last_index + s_word_string_length :
+    source_offsets = None
+    if len(formatted_content_string) != len(translated_content):
+        # Translation is one-to-one. Each expanded lowercase character keeps
+        # the position of the source character that produced it. Use only the
+        # lengths here: matching above retains contextual whole-string casing.
+        source_offsets = [
+            index
+            for index, character in enumerate(translated_content)
+            for _ in character.lower()
         ]
 
-        find_s_word = index_content_string.find(formatted_s_word)
-        if find_s_word > -1:
-            find_s_word = current_last_index + s_word_string_length + find_s_word
+    match_spans = []
+    normalized_start = formatted_content_string.find(formatted_s_word)
+    while normalized_start != -1:
+        normalized_end = normalized_start + len(formatted_s_word)
+        if source_offsets is None:
+            match_spans.append((normalized_start, normalized_end))
+        else:
+            match_spans.append(
+                (
+                    source_offsets[normalized_start],
+                    source_offsets[normalized_end - 1] + 1,
+                )
+            )
 
-    return indexes_for_highlighting_s_word
+        normalized_start = formatted_content_string.find(
+            formatted_s_word, normalized_end
+        )
+
+    return match_spans
 
 
-def get_distinct_s_word_variants(
-    indexes_for_highlighting_s_word, content, s_word_string_length
-):
+def get_distinct_s_word_variants(match_spans, content):
     """
     Find distinct versions of the searched term in the given content.
 
@@ -210,10 +228,8 @@ def get_distinct_s_word_variants(
     of diacritics for a term (i, e.: "Darwin", "darwin" or "Babeș","Babes").
 
     Args:
-        indexes_for_highlighting_s_word (list of int): A list of integers
-        representing string indexes.
+        match_spans (list of tuple): Half-open match spans in content.
         content (str): The string in which to search for the term.
-        s_word_string_length (int): The length of the searched term.
 
     Returns:
         distinct_s_words_variants (list of str): A list of distinct variants of
@@ -222,8 +238,8 @@ def get_distinct_s_word_variants(
 
     distinct_s_word_variants = []
 
-    for index in indexes_for_highlighting_s_word:
-        string_to_search = content[index : index + s_word_string_length]
+    for start, end in match_spans:
+        string_to_search = content[start:end]
         if string_to_search not in distinct_s_word_variants:
             distinct_s_word_variants.append(string_to_search)
 
@@ -278,59 +294,39 @@ def add_html_tags_around_preview_string_parantheses(content):
 
 
 def get_all_start_and_end_indexes_for_preview_substrings(
-    content, preview_length, s_word_string_length, indexes
+    content, preview_length, match_spans
 ):
     """
-    Get start and end indexes for substrings around searched term occurrences.
-
-    This function accepts a content string (content) and retrieves start and end
-    indexes for substrings around searched term occurrences.
-    The length of each substring is determined by the provided preview_length,
-    with consideration for maintaining complete words.
+    Build bounded, half-open preview windows around source-text match spans.
 
     Note:
-        The lenght of the substring could be more or less than the set
-        preview_lenght because the function will try to return substrings that
-        start and end with complete words. For example, if the preview_length
-        is set to 10 characters, the function will ensure that the returned
-        substring includes full words and may extend beyond 10 characters if
-        necessary.
+        Context extends to word boundaries using the existing isalnum rule,
+        so long words can make a window exceed the requested context length.
+        A leading separator is skipped only when it is outside the match.
 
     Args:
         content (str): The content string to process.
-        preview_length (int): The length before and after a searched term for
-        the needed substring.
-        s_word_string_length (int): The length of the searched term.
-        indexes (list): A list with the start indexes of searched term
-        occurrences.
+        preview_length (int): Non-negative context length on each side.
+        match_spans (list of tuple): Valid, nonempty half-open spans in content.
 
     Returns:
-        preview_substrings_start_end_indexes (list): A list containing lists
-        with start and end indexes for the substrings.
+        list: One [start, end] window per match, containing the complete match
+        and satisfying 0 <= start < end <= len(content). No matches return [].
     """
 
     preview_substrings_start_end_indexes = []
     content_length = len(content)
 
-    for index in indexes:
-        start, end = 0, 0
-
-        if index <= preview_length:
-            start = index - index
-            end = index + preview_length + s_word_string_length
-            while end <= content_length and content[end].isalnum():
-                end += 1
-
-        else:
-            start = index - preview_length
-            while start >= 0 and content[start].isalnum():
-                start -= 1
-            end = index + preview_length + s_word_string_length
-            while end < content_length and content[end].isalnum():
-                end += 1
-
-        if not content[start].isalnum():
+    for match_start, match_end in match_spans:
+        start = max(0, match_start - preview_length)
+        while start > 0 and content[start].isalnum():
+            start -= 1
+        if start < match_start and not content[start].isalnum():
             start += 1
+
+        end = min(content_length, match_end + preview_length)
+        while end < content_length and content[end].isalnum():
+            end += 1
 
         preview_substrings_start_end_indexes.append([start, end])
 
@@ -385,11 +381,9 @@ def get_preview_string(preview_substrings_indexes, content):
     Create a concatenated string with substrings based on provided indexes and
     delimited by " [...] ".
 
-    If the start index of the first element in preview_substrings_indexes is
-    zero, "[...] " is added to the beginning of the preview_string.
-    If the end index of the last element in preview_substrings_indexes is equal
-    to or greater than the length of the content, " [...]" is added to the end
-    of the preview_string.
+    A leading "[...] " marks omitted text when the first window starts after
+    index zero. A trailing " [...]" marks omitted text when the last window
+    ends before the content ends. Window end indexes are exclusive.
 
     Args:
         preview_substrings_indexes (list): A list containg lists of start and
