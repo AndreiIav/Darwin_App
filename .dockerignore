@@ -7,6 +7,10 @@ __pycache__
 Dockerfile
 instance/
 
+# Local Python environments; the image installs its production requirements.
+venv/
+.venv/
+
 # Frontend build inputs; the compiled CSS is included under application/static.
 frontend/
 **/node_modules/

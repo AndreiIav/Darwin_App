@@ -34,6 +34,8 @@ This app can be accessed at: [https://heritage-lib.com](https://heritage-lib.com
 # Demo App Installation Instructions
 A demo version of this app can be run locally by following the next steps. 
 
+The minimum supported Python version is **3.12**.
+
 Pull down the source code from GitHub:\
 `git clone https://github.com/AndreiIav/Darwin_App`
 
@@ -54,8 +56,16 @@ Activate the virtual environment:\
 
 **Note**: run Python, Flask and pytest commands below from the virtual environment.
 
-Install the python packages specified in requirements.txt:\
-`pip install -r requirements.txt`
+Install the runtime Python packages:\
+`python -m pip install -r requirements.txt`
+
+The requirements files serve different purposes:
+
+| Purpose | Requirements file | Install command |
+| --- | --- | --- |
+| Run the local demo | [requirements.txt](requirements.txt) | `python -m pip install -r requirements.txt` |
+| Develop, lint and run tests | [requirements-dev.txt](requirements-dev.txt) | `python -m pip install -r requirements-dev.txt` |
+| Run production on Linux | [requirements-prod.txt](requirements-prod.txt) | `python -m pip install -r requirements-prod.txt` |
 
 In order for the app to run, a SQLite database with correct data is needed.\
 The demo database can be created using this command:\
@@ -128,6 +138,16 @@ search highlight color and padding, results expand/collapse button, pagination,
 and layout at desktop and narrow screen widths.
 
 # Testing
+Install the development requirements in your virtual environment before running
+lint, test or coverage commands:
+
+```shell
+python -m pip install -r requirements-dev.txt
+```
+
+Run the Python lint check:\
+`ruff check .`
+
 Run all unit and functional tests:\
 `pytest -k "not end-to-end"`
 
