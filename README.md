@@ -81,7 +81,7 @@ Running the app or building its Docker image does not require Node.js or npm.
 For stylesheet development, use Node.js 24 LTS with npm to match CI. The project's
 Sass compiler and frontend dependency versions are recorded in
 [`frontend/package.json`](frontend/package.json) and its lockfile. Bootstrap
-version is 5.3.2.
+version is 5.3.9.
 
 Run these commands from the repository root. npm commands do not require a Python
 virtual environment. On Windows PowerShell, use `npm.cmd` in place of `npm` if
