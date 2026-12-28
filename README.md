@@ -34,6 +34,8 @@ This app can be accessed at: [https://heritage-lib.com](https://heritage-lib.com
 # Demo App Installation Instructions
 A demo version of this app can be run locally by following the next steps. 
 
+The minimum supported Python version is **3.12**.
+
 Pull down the source code from GitHub:\
 `git clone https://github.com/AndreiIav/Darwin_App`
 
