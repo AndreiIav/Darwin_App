@@ -54,8 +54,30 @@ Activate the virtual environment:\
 
 **Note**: run Python, Flask and pytest commands below from the virtual environment.
 
-Install the python packages specified in requirements.txt:\
-`pip install -r requirements.txt`
+Install the runtime Python packages:\
+`python -m pip install -r requirements.txt`
+
+The requirements files serve different purposes:
+
+| Purpose | Requirements file | Install command |
+| --- | --- | --- |
+| Run the local demo | [requirements.txt](requirements.txt) | `python -m pip install -r requirements.txt` |
+| Develop, lint and run tests | [requirements-dev.txt](requirements-dev.txt) | `python -m pip install -r requirements-dev.txt` |
+| Run production on Linux | [requirements-prod.txt](requirements-prod.txt) | `python -m pip install -r requirements-prod.txt` |
+
+Development and production requirements both include the shared runtime file.
+Development adds Ruff, pytest, coverage and Playwright tooling; production adds
+Gunicorn 27.0.1, matching the version reported from production on Python 3.12.16.
+Gunicorn is intended for Linux production and is not part of the native Windows
+demo/development installation. Docker installs the production requirements and
+excludes local `venv/` and `.venv/` directories from its build context;
+CI installs the development requirements. The existing package pins are retained,
+with pytest explicitly pinned to 8.4.2. Indirect dependencies are not fully locked.
+
+These commands install the selected packages but do not remove previously
+installed tools. Use a fresh virtual environment or rebuilt Docker image to
+verify an installation containing only the selected requirements. Keep dependency
+changes in the relevant file; shared runtime packages belong in `requirements.txt`.
 
 In order for the app to run, a SQLite database with correct data is needed.\
 The demo database can be created using this command:\
@@ -128,6 +150,16 @@ search highlight color and padding, results expand/collapse button, pagination,
 and layout at desktop and narrow screen widths.
 
 # Testing
+Install the development requirements in your virtual environment before running
+lint, test or coverage commands:
+
+```shell
+python -m pip install -r requirements-dev.txt
+```
+
+Run the Python lint check:\
+`ruff check .`
+
 Run all unit and functional tests:\
 `pytest -k "not end-to-end"`
 
