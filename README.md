@@ -65,20 +65,6 @@ The requirements files serve different purposes:
 | Develop, lint and run tests | [requirements-dev.txt](requirements-dev.txt) | `python -m pip install -r requirements-dev.txt` |
 | Run production on Linux | [requirements-prod.txt](requirements-prod.txt) | `python -m pip install -r requirements-prod.txt` |
 
-Development and production requirements both include the shared runtime file.
-Development adds Ruff, pytest, coverage and Playwright tooling; production adds
-Gunicorn 27.0.1, matching the version reported from production on Python 3.12.16.
-Gunicorn is intended for Linux production and is not part of the native Windows
-demo/development installation. Docker installs the production requirements and
-excludes local `venv/` and `.venv/` directories from its build context;
-CI installs the development requirements. The existing package pins are retained,
-with pytest explicitly pinned to 8.4.2. Indirect dependencies are not fully locked.
-
-These commands install the selected packages but do not remove previously
-installed tools. Use a fresh virtual environment or rebuilt Docker image to
-verify an installation containing only the selected requirements. Keep dependency
-changes in the relevant file; shared runtime packages belong in `requirements.txt`.
-
 In order for the app to run, a SQLite database with correct data is needed.\
 The demo database can be created using this command:\
 `flask database create demo`
