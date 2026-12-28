@@ -6,7 +6,6 @@ from pathlib import Path
 from threading import Barrier
 
 import pytest
-from flask import current_app
 
 from application.cli_database import cli_data_repository
 from application.cli_database.cli_data_repository import (
@@ -51,9 +50,12 @@ class TestCreateDatabase:
 
 
 class TestGetDataFromCsv:
-    def test_get_data_from_csv_reads_data_correctly(self, test_client):
-        files_path = Path(current_app.config["DATABASE_FILES"])
-        file_path = files_path / "get_data_from_csv_test_data.csv"
+    def test_get_data_from_csv_reads_data_correctly(self):
+        file_path = (
+            Path(__file__).resolve().parents[1]
+            / "test_data"
+            / "get_data_from_csv_test_data.csv"
+        )
 
         res = get_data_from_csv_file(file_path)
 
@@ -161,10 +163,9 @@ class TestWriteToDatabase:
 
 
 class TestWriteDataToDatabase:
-    def test_write_data_to_database(self, test_client, create_test_db):
-        files_path = Path(current_app.config["DATABASE_FILES"])
+    def test_write_data_to_database(self, database_sources, create_test_db):
+        files_path, files_to_tables = database_sources
         database_path = create_test_db
-        files_to_tables = current_app.config["FILES_TO_TABLES"]
 
         write_data_to_database(files_path, database_path, files_to_tables)
 
@@ -200,9 +201,9 @@ class TestWriteDataToDatabase:
         ]
 
     def test_write_data_to_database_with_missing_file_raises_error(
-        self, test_client, create_test_db
+        self, database_sources, create_test_db
     ):
-        files_path = Path(current_app.config["DATABASE_FILES"])
+        files_path, _ = database_sources
         database_path = create_test_db
         missing_file = "fake_name"
         files_to_tables = [

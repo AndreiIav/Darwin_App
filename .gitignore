@@ -1,9 +1,5 @@
 ### Flask ###
-instance/*.cfg
-instance/*.db
-instance/*.log
-instance/*.log*
-instance/*.lock*
+instance/*
 !instance/.gitignore
 .webassets-cache
 .env
@@ -262,3 +258,6 @@ pyrightconfig.json
 # Project specific stuff
 access_db.py
 req.txt
+
+# Installed frontend build dependencies
+node_modules/

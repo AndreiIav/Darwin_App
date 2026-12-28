@@ -1,14 +1,7 @@
 from flask import Blueprint, current_app, render_template, request, session
 
-from application import cache
 from application.search_page.helpers import format_search_word, store_s_word_in_session
-from application.search_page.previews import get_previews_for_page_id
-from application.search_page.search_page_data_repository import (
-    get_details_for_searched_term,
-    get_details_for_searched_term_for_specific_magazine,
-    get_distinct_magazine_names_and_count_for_searched_term,
-    paginate_results,
-)
+from application.search_page.search_service import get_search_results
 
 # Blueprint configuration
 search_page_bp = Blueprint(
@@ -58,83 +51,21 @@ def search_for_term():
 
     s_word = store_s_word_in_session(session_s_word, s_word)
 
-    preview_length = current_app.config["PREVIEW_SUBSTRING_LENGTH"]
     page = request.args.get("page", 1, type=int)
 
     current_app.logger.info(f"Displaying /search page: {page}")
 
-    formatted_s_word = format_search_word(
-        s_word, separator="+", accepted_special_characters=accepted_special_characters
-    )
-
-    current_app.logger.info(f"Formatted s_word to: {formatted_s_word}")
-
     magazine_filter = request.args.get("magazine_filter")
-
-    details_for_searched_term = get_details_for_searched_term(
-        formatted_s_word=formatted_s_word
-    )
-
-    distinct_magazines_and_count_cache_key = (
-        f"{formatted_s_word}_distinct_magazines_count"
-    )
-    if cache.has(distinct_magazines_and_count_cache_key):
-        distinct_magazines_and_count = cache.get(distinct_magazines_and_count_cache_key)
-    else:
-        # cast Query object to list to make possible to add to cache
-        distinct_magazines_and_count = list(
-            get_distinct_magazine_names_and_count_for_searched_term(
-                details_for_searched_term=details_for_searched_term
-            )
+    search_data = get_search_results(s_word, page, magazine_filter)
+    if search_data is None:
+        current_app.logger.info(
+            f"Displaying no_results_found page because s_word was not found: {s_word}"
         )
-        cache.add(distinct_magazines_and_count_cache_key, distinct_magazines_and_count)
-
-    # count the lenght of the entire result set only if a magazine_filter
-    # doesn't exists
-    if not magazine_filter:
-        if cache.has(formatted_s_word):
-            details_for_searched_term_length = cache.get(formatted_s_word)
-        else:
-            details_for_searched_term_length = details_for_searched_term.count()
-            cache.add(formatted_s_word, details_for_searched_term_length)
-
-        if details_for_searched_term_length == 0:
-            current_app.logger.info(
-                "Displaying no_results_found page because s_word"
-                f" was not found: {s_word}"
-            )
-            return render_template("no_results_found.html", searched_term=s_word)
-
-    else:
-        current_app.logger.info(f"magazine_filter set to: {magazine_filter}")
-        details_for_searched_term = get_details_for_searched_term_for_specific_magazine(
-            details_for_searched_term, magazine_filter
-        )
-
-        magazine_filter_cache_key = f"{magazine_filter}_{s_word}"
-        if cache.has(magazine_filter_cache_key):
-            details_for_searched_term_length = cache.get(magazine_filter_cache_key)
-        else:
-            details_for_searched_term_length = details_for_searched_term.count()
-            cache.add(magazine_filter_cache_key, details_for_searched_term_length)
-
-    details_for_searched_term = paginate_results(
-        details_for_searched_term,
-        page,
-        per_page=current_app.config["RESULTS_PER_PAGE"],
-        error_out=current_app.config["ERROR_OUT"],
-    )
-
-    previews = get_previews_for_page_id(
-        details_for_searched_term, s_word, preview_length
-    )
+        return render_template("no_results_found.html", searched_term=s_word)
 
     return render_template(
         "search_page.html",
-        details_for_searched_term=details_for_searched_term,
-        details_for_searched_term_length=details_for_searched_term_length,
         searched_term=s_word,
-        distinct_magazines_and_count=distinct_magazines_and_count,
         magazine_filter=magazine_filter,
-        previews=previews,
+        **search_data,
     )
