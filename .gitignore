@@ -1,9 +1,5 @@
 ### Flask ###
-instance/*.cfg
-instance/*.db
-instance/*.log
-instance/*.log*
-instance/*.lock*
+instance/*
 !instance/.gitignore
 .webassets-cache
 .env
