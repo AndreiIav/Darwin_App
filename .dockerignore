@@ -6,3 +6,7 @@ __pycache__
 .dockerignore
 Dockerfile
 instance/
+
+# Frontend build inputs; the compiled CSS is included under application/static.
+frontend/
+**/node_modules/
