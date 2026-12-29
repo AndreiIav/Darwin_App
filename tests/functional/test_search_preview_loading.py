@@ -112,7 +112,7 @@ def test_missing_content_uses_fallback_on_the_matching_result_only(
     )
 
     assert response.status_code == 200
-    result_blocks = response.data.split(b'<div data-testid="result"')[1:]
+    result_blocks = response.data.split(b'data-testid="result"')[1:]
     assert len(result_blocks) == 3
     assert b"preview not available" not in result_blocks[0]
     assert b"preview not available" in result_blocks[1]

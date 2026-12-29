@@ -30,7 +30,7 @@ class Config(object):
     ERROR_OUT = True
 
     # Placeholder text for search bar
-    PLACEHOLDER_TEXT_FOR_SEARCH_BAR = "you can enter between 4 and 200 characters"
+    PLACEHOLDER_TEXT_FOR_SEARCH_BAR = "Enter a word or phrase"
 
     # SQLITE FTS5 additional non alphanumeric unicode characters considered
     # token characters

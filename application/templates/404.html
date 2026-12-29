@@ -1,13 +1,9 @@
-{% extends "base.html" %}
+{% extends "message.html" %}
 
-{% block title %} Page Not Found (404) {% endblock %}
+{% block title %}Page not found (404){% endblock %}
 
-{% block content %}
-<div class="container-fluid text-center py-1">
-    <p1 class="display-6">Page Not Found (404)</p1>
-    <div>
-        <h5 class="h5">The requested URL was not found on this server.</h5>
-        <h5 class="h5">Back to <a href="{{ url_for('home_bp.search_form') }}">search page</a>.</h5>
-    </div>
-</div>
+{% block message %}
+<p class="archive-label">Error 404</p>
+<h1>Page not found</h1>
+<p>We couldn’t find the page you requested. Check the address.</p>
 {% endblock %}

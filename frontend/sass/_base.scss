@@ -1,0 +1,32 @@
+@use "variables" as theme;
+
+.site-width {
+  max-width: 82.5rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 3vw, 2.5rem);
+}
+
+main.site-width {
+  padding-block: clamp(1.25rem, 3vw, 2.5rem);
+}
+
+a {
+  text-underline-offset: 0.18em;
+  overflow-wrap: break-word;
+}
+
+// Keep both ends of a centered link list reachable on narrow screens.
+.pagination {
+  flex-wrap: wrap;
+}
+
+.btn-primary {
+  --bs-btn-hover-bg: #{theme.$burgundy-dark};
+  --bs-btn-hover-border-color: #{theme.$burgundy-dark};
+  --bs-btn-font-weight: 600;
+}
+
+:is(a, .btn, .form-control, .page-link):focus-visible {
+  outline: 3px solid theme.$burgundy;
+  outline-offset: 3px;
+}

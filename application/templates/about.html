@@ -3,56 +3,36 @@
 {% block title %}About{% endblock %}
 
 {% block content %}
+<article class="archive-page about">
+    <h1>About the archive</h1>
+    <p class="about-intro">
+        Heritage Lib helps you search magazines digitized by the
+        <a href="https://documente.bcucluj.ro/periodice.html" target="_blank" rel="noopener">“Lucian Blaga”
+            Central University Library of Cluj-Napoca <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>.
+    </p>
 
-<div class="container-fluid text-center border-bottom border-secondary-subtle py-4">
-    <p1 class="fs-5 fst-italic">This site provides a search tool for exploring the
-        contents of magazines digitized at <a href="https://documente.bcucluj.ro/periodice.html"
-            target="_blank">https://documente.bcucluj.ro/periodice.html</a>.<br> Its sole purpose is to
-        enhance access to the magazines.
-    </p1><br>
-</div>
-<div class="row mt-5">
-    <div class="col-sm-3">
-    </div>
-    <div class="col-sm-6">
-        <div class="py-1">
-            <p1 class="fs-5 lead"><span class="fw-bold">How Search Works</span>: The search function is both
-                case-insensitive and
-                diacritic-insensitive. For example, "Victor Babes", "victor babes" and "Victor Babeş" are treated as
-                equivalent and will return the same results.
-                You can search using multiple words, but the search engine will look for the exact phrase as entered.
-                For
-                instance, a search for "Victor Babeş" will only return results containing the entire phrase,
-                and not individual results for "Victor" or "Babeş" separately.
-            </p1>
-        </div>
-        <div class="py-1">
-            <p1 class="fs-5 lead"><span class="fw-bold">Disclaimer About Search And Previews</span>: The quality and
-                formatting
-                of
-                some documents may affect the search functionality.
-                In certain cases, the search term may not be found, or the content preview may display incorrect or
-                unintelligible characters due to poor file quality or encoding issues.
-            </p1>
-        </div>
-        <div class="py-1">
-            <p1 class="fs-5 lead"><span class="fw-bold">Order Of Results</span>: By default, search results are
-                displayed in no particular order.
-                If a magazine filter is selected under "Number of results displayed by magazine name", the results will
-                be sorted by magazine name, year, issue number, and page number.
-            </p1>
-        </div>
-        <div class="py-1">
-            <p1 class="fs-5 lead"><span class="fw-bold">User Data</span>: This site does not collect or track any
-                personal
-                information from users. However, certain non-personal user activity is logged solely for the purposes of
-                site maintenance and debugging.
-                This data is anonymized and cannot be used to identify or link back to any individual user.
-            </p1>
-        </div>
-    </div>
-    <div class="col-sm-3">
-    </div>
-</div>
+    <h2>How to search</h2>
+    <p>Enter a word or phrase of 4–200 characters. Capitalization and diacritics are optional.
+        For example, <strong>Victor Babeș</strong> and <strong>victor babes</strong> return the same results.</p>
+    <p>For a phrase, the words must appear together in the order you enter them.
+        You can type just the beginning of the last word. A search for <strong>Victor Bab</strong>
+        can find <strong>Victor Babeș</strong>.</p>
 
+    <h2>Browsing results</h2>
+    <p>Each result represents one magazine page. Choose <strong>Filter by magazine</strong>
+        to see how many pages match your search in each publication.</p>
+    <p>Select a magazine to browse its results by year, issue and page number.
+        Choose <strong>All results</strong> to see matches across all magazines again.</p>
+
+    <h2>Reading the original pages</h2>
+    <p>When a page is hard to read or has an unusual layout, searches may miss words
+        and previews may contain errors.
+        Choose <strong>Open PDF</strong> to check the original issue on the library’s website.</p>
+
+    <h2>User data</h2>
+    <p>This site does not collect or track any personal information from users.
+        However, certain non-personal user activity is logged solely for the purposes of
+        site maintenance and debugging. This data is anonymized and cannot be used to
+        identify or link back to any individual user.</p>
+</article>
 {% endblock %}

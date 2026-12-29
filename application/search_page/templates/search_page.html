@@ -2,160 +2,105 @@
 
 {% block title %}Search Results{% endblock %}
 
-{% block content %}
-<div class="container-fluid text-center py-1">
-    <a href="{{ url_for('home_bp.search_form') }}" class="btn btn-primary" type="button" data-testid="go_back_home">
-        Go back to home page
-    </a>
-    {% if magazine_filter %}
-    <a href="{{ url_for('search_page_bp.search_for_term', search_box=searched_term) }}" class="btn btn-primary"
-        type="button" data-testid="go_back_to_all_results">
-        Go back to all results
-    </a>
+{% macro page_item(label, number, current=false) %}
+<li class="page-item{% if current %} active{% elif not number %} disabled{% endif %}"
+    {% if current %}aria-current="page"{% endif %}>
+    {% if number and not current %}
+    <a class="page-link" href="{{ url_for('search_page_bp.search_for_term', magazine_filter=magazine_filter,
+                                         search_box=searched_term, page=number) }}">{{ label }}</a>
+    {% else %}
+    <span class="page-link">{{ label }}</span>
     {% endif %}
+</li>
+{% endmacro %}
 
+{% block content %}
+{% set total = details_for_searched_term_length %}
+{% set results = details_for_searched_term %}
+{% set previews_by_id = dict(previews) %}
 
-    <div class="py-2 my-2">
+<header class="results-heading">
+    <div class="results-actions">
+        <a href="{{ url_for('home_bp.search_form') }}" data-testid="go_back_home">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> New search
+        </a>
         {% if magazine_filter %}
-        <p1 class="display-6" data-testid="count_results_with_magazine_filter">
-            <span class="fw-bold">{{ details_for_searched_term_length }}</span>
-            {% if details_for_searched_term_length == 1 %}
-            result
-            {% else %}
-            results
-            {% endif %}
-            found for
-            <span class="fw-bold">{{ searched_term }}</span> in
-            <span class="fw-bold">{{ magazine_filter }}</span>
-        </p1>
-        {% else %}
-        <p1 class="display-6" data-testid="count_results">
-            <span class="fw-bold">{{ details_for_searched_term_length }}</span> results found for
-            <span class="fw-bold">{{ searched_term }}</span>
-        </p1>
+        <a href="{{ url_for('search_page_bp.search_for_term', search_box=searched_term) }}"
+           data-testid="go_back_to_all_results">All results</a>
         {% endif %}
     </div>
+    <h1 data-testid="{{ 'count_results_with_magazine_filter' if magazine_filter else 'count_results' }}">
+        <span class="fw-bold">{{ "{:,}".format(total) }}</span> {{ 'result' if total == 1 else 'results' }} for “{{ searched_term }}”
+        {% if magazine_filter %}
+        <span class="results-scope">in {{ magazine_filter }}</span>
+        {% endif %}
+    </h1>
+</header>
 
-    <div class="row">
-        <div class="col-sm-4">
-            <button class="btn btn-primary p-2" type="button" data-bs-toggle="collapse" aria-expanded="false"
-                data-bs-target="#collapse_count_results" data-testid="display_count_results_per_magazine">
-                <i class="bi bi-view-list"></i>
-                Number of results displayed by magazine name
-            </button>
-            <div class="collapse" id="collapse_count_results" data-testid="collapsed_count_results">
+<div class="results-layout">
+    <aside class="magazine-filter" aria-label="Magazine filters">
+        <button class="filter-toggle collapsed" type="button" data-bs-toggle="collapse" aria-expanded="false"
+                aria-controls="collapse_count_results" data-bs-target="#collapse_count_results"
+                data-testid="display_count_results_per_magazine">
+            Filter by magazine
+            <i class="bi bi-chevron-down" aria-hidden="true"></i>
+        </button>
+        <div class="collapse" id="collapse_count_results" data-testid="collapsed_count_results">
+            <form action="{{ url_for('search_page_bp.search_for_term') }}" method="get" class="filter-options">
                 {% for magazine_name, count in distinct_magazines_and_count %}
-                <div class="my-1">
-                    <form action="{{ url_for('search_page_bp.search_for_term') }}">
-                        <button class="btn btn-outline-dark border-0" type="submit" id="magazine_filter"
-                            name="magazine_filter" value="{{ magazine_name }}">
-                            {% if count == 1 %}
-                            <p1><i class="bi bi-link"></i> {{ magazine_name }}: {{ count }} result</p1><br>
-                            {% else %}
-                            <p1><i class="bi bi-link"></i> {{ magazine_name }}: {{ count }} results</p1><br>
-                            {% endif %}
-                            <input type="hidden" id="search_box" name="search_box" value="{{ session['s_word'] }}">
-                        </button>
-                    </form>
-                </div>
+                {% set formatted_count = "{:,}".format(count) %}
+                <button type="submit" name="magazine_filter" value="{{ magazine_name }}"
+                        aria-label="{{ magazine_name }}: {{ formatted_count }} {{ 'result' if count == 1 else 'results' }}"
+                        {% if magazine_name == magazine_filter %}aria-current="true"{% endif %}>
+                    <span>{{ magazine_name }}</span>
+                    <span class="filter-count">{{ formatted_count }}</span>
+                </button>
                 {% endfor %}
-            </div>
+                <input type="hidden" name="search_box" value="{{ searched_term }}">
+            </form>
         </div>
+    </aside>
 
-        <div data-testid="displayed_results" class="col-sm-8">
-            <ul>
-                {% for name, year, magazine_number, magazine_page, magazine_number_link, rowid in
-                details_for_searched_term %}
-                <div data-testid="result" class="row border-bottom border-success me-1">
-                    <div class="col-sm-6 text-bg-light vstack gap-1 py-2">
-                        <p1 data-testid="name" class="lead text-center">{{ name }}</p1>
-                        <p1 data-testid="year" class="lead text-center">{{ year }}</p1>
-                        <p1 data-testid="magazine_number" class="lead text-center">{{ magazine_number }}</p1>
-                        <p1 data-testid="magazine_page" class="lead text-center">Page {{ magazine_page }}</p1>
-                        <p1 data-testid="magazine_number_link" class="lead text-center">
-                            <a href="{{ magazine_number_link }}" target="_blank" title="Access magazine pdf on BCU site"
-                                data-testid="link" class=" link-offset-2 link-offset-3-hover link-underline link-underline-opacity-0
-                                link-underline-opacity-75-hover">
-                                <i class="bi bi-box-arrow-up-right"></i>
-
-                                Open Magazine
-                            </a>
-                        </p1>
-                    </div>
-                    <div data-testid="preview_content" class="col-sm-6 text-start py-2">
-                        {% for preview_rowid, preview_content in previews %}
-                        {% if preview_rowid == rowid %}
-                        {{ preview_content }}
-                        {% endif %}
-                        {% endfor %}
-                    </div>
+    <div data-testid="displayed_results">
+        {% for name, year, issue, page, pdf_url, rowid in results %}
+        <article data-testid="result" class="search-result">
+            <header>
+                <div>
+                    <h2 data-testid="name">{{ name }}</h2>
+                    <p class="result-meta">
+                        <span data-testid="year">{{ year }}</span> ·
+                        <span data-testid="magazine_number">{{ issue }}</span> ·
+                        <span data-testid="magazine_page">Page {{ page }}</span>
+                    </p>
                 </div>
-                {% endfor %}
-            </ul>
-        </div>
-    </div>
-</div>
-
-<nav aria-label="Page navigation" data-testid="pagination">
-    <ul class="pagination justify-content-center">
-        {% if details_for_searched_term.has_prev %}
-        <li class="page-item">
-            <a class="page-link"
-                href="{{ url_for('search_page_bp.search_for_term', magazine_filter=magazine_filter, search_box=searched_term, page=1) }}">First</a>
-        </li>
-        <li class="page-item">
-            <a class="page-link"
-                href="{{ url_for('search_page_bp.search_for_term', magazine_filter=magazine_filter, search_box=searched_term, page=details_for_searched_term.prev_num) }}">Previous</a>
-        </li>
-        {% else %}
-        <li class="page-item disabled">
-            <span class="page-link">First</span>
-        </li>
-        <li class="page-item disabled">
-            <span class="page-link">Previous</span>
-        </li>
-        {% endif %}
-
-
-        {% for page_num in details_for_searched_term.iter_pages(left_edge=1, right_edge=1, left_current=1,
-        right_current=1) %}
-        {% if page_num %}
-        {% if page_num != details_for_searched_term.page %}
-        <li class="page-item">
-            <a class="page-link"
-                href="{{ url_for('search_page_bp.search_for_term', magazine_filter=magazine_filter, search_box=searched_term, page=page_num) }}">{{
-                page_num }}</a>
-        </li>
-        {% else %}
-        <li class="page-item active" aria-current="page">
-            <span class="page-link">{{ page_num }} <span class="sr-only"></span></span>
-        </li>
-        {% endif %}
-        {% else %}
-        <li class="page-item disabled">
-            <span class="page-link">...</span>
-        </li>
-        {% endif %}
+                <div data-testid="magazine_number_link">
+                    <a href="{{ pdf_url }}" target="_blank" rel="noopener" data-testid="link"
+                       title="Open the magazine PDF on the BCU website in a new tab">
+                        Open PDF <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+                    </a>
+                </div>
+            </header>
+            <div data-testid="preview_content" class="result-preview">{{ previews_by_id[rowid] }}</div>
+        </article>
         {% endfor %}
 
-        {% if details_for_searched_term.has_next %}
-        <li class="page-item">
-            <a class="page-link"
-                href="{{ url_for('search_page_bp.search_for_term', magazine_filter=magazine_filter, search_box=searched_term, page=details_for_searched_term.next_num) }}">Next</a>
-        </li>
-        <li class="page-item">
-            <a class="page-link"
-                href="{{ url_for('search_page_bp.search_for_term', magazine_filter=magazine_filter, search_box=searched_term, page=details_for_searched_term.pages) }}">Last</a>
-        </li>
-        {% else %}
-        <li class="page-item disabled">
-            <span class="page-link">Next</span>
-        </li>
-        <li class="page-item disabled">
-            <span class="page-link">Last</span>
-        </li>
-        {% endif %}
-    </ul>
-</nav>
-
+        <nav class="results-pages" aria-label="Page navigation" data-testid="pagination">
+            <ul class="pagination">
+                {{ page_item('First', 1 if results.has_prev else none) }}
+                {{ page_item('Previous', results.prev_num if results.has_prev else none) }}
+            </ul>
+            {% if results.pages %}
+            <ul class="pagination page-numbers">
+                {% for number in results.iter_pages(left_edge=1, right_edge=1, left_current=1, right_current=1) %}
+                {{ page_item(number or '…', number, number == results.page) }}
+                {% endfor %}
+            </ul>
+            {% endif %}
+            <ul class="pagination">
+                {{ page_item('Next', results.next_num if results.has_next else none) }}
+                {{ page_item('Last', results.pages if results.has_next else none) }}
+            </ul>
+        </nav>
+    </div>
+</div>
 {% endblock %}
