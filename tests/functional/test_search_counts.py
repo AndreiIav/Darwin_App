@@ -115,7 +115,7 @@ def test_cached_counts_preserve_empty_results_and_page_errors(
             1 if request_number == 0 else 0
         )
         if expected_status == 200:
-            assert (b"No results were found for" in response.data) == no_results_page
+            assert (b"No matches found for" in response.data) == no_results_page
             if no_results_page:
                 if request_number == 1:
                     assert not search_sql_statements

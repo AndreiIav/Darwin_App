@@ -1,24 +1,29 @@
-{% extends 'base.html' %}
+{% extends "base.html" %}
 
-{% block title %} {{ magazine_name }}-BCU-Search {% endblock %}
+{% block title %}{{ magazine_name }} — Heritage Lib{% endblock %}
 
 {% block content %}
-<div class="container text-center py-1">
-    <h1 class="display-6"> For <span class="fw-bold"> {{ magazine_name }} </span> there are:</h1>
-    <div class="py-2">
-        {% for res in magazine_details %}
-
-        {% if res[1] == 1 %}
-        <p2 class="lead"> <span class="fw-bold"> {{ res[1] }} </span> number for <span class="fw-bold"> {{ res[0] }}
-            </span> year (<span class="fw-bold">{{ res[2] }}
-            </span> total pages)</p2><br>
-        {% else %}
-        <p2 class="lead"><span class="fw-bold"> {{ res[1] }} </span> numbers for <span class="fw-bold"> {{ res[0] }}
-            </span> year (<span class="fw-bold">{{ res[2] }}
-            </span> total pages)</p2><br>
-        {% endif %}
-
-        {% endfor %}
-    </div>
-</div>
+<section class="archive-page magazine-details" aria-labelledby="magazine-title">
+    <p class="archive-label">Magazine details</p>
+    <h1 id="magazine-title">{{ magazine_name }}</h1>
+    <table>
+        <caption class="visually-hidden">Issues and pages by year for {{ magazine_name }}</caption>
+        <thead>
+            <tr>
+                <th scope="col">Year</th>
+                <th scope="col">Issues</th>
+                <th scope="col">Pages</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for year, issues, pages in magazine_details %}
+            <tr>
+                <th scope="row">{{ year }}</th>
+                <td>{{ "{:,}".format(issues) }}</td>
+                <td>{{ "{:,}".format(pages) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</section>
 {% endblock %}

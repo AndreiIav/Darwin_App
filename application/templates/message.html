@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="archive-page archive-message">
+    {% block message %}{% endblock %}
+    <a class="btn btn-primary" href="{{ url_for('home_bp.search_form') }}">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to search
+    </a>
+</section>
+{% endblock %}

@@ -3,37 +3,39 @@
 {% block title %}Home{% endblock %}
 
 {% block search_form %}
-<div class="container text-center py-1">
-    <p1 class="display-6" data-testid="introduce_search_term_info">Please enter a search term</p1><br>
-    <form action="{{ url_for('search_page_bp.search_for_term') }}">
-        <div class="form-group row py-2 ">
-            <div class="col-xs py-1 ">
-                {{ search_form.search_box(class_="form-control", placeholder_=placeholder_text_for_search_bar) }}
+<div class="archive-search">
+    <form role="search" action="{{ url_for('search_page_bp.search_for_term') }}" method="get">
+        <h1 data-testid="introduce_search_term_info">
+            <label for="{{ search_form.search_box.id }}">Search the magazine archive</label>
+        </h1>
+        <div class="search-controls">
+            <div class="search-field">
+                <i class="bi bi-search" aria-hidden="true"></i>
+                {{ search_form.search_box(class_="form-control", placeholder=placeholder_text_for_search_bar,
+                                         aria_describedby="search-guidance") }}
             </div>
-            <div class="col-xs py-1">
-                <button type="submit" class="btn btn-primary mb-1" data-testid="search_button">Search</button>
-            </div>
+            <button type="submit" class="btn btn-primary" data-testid="search_button">Search</button>
         </div>
+        <p id="search-guidance">Use 4–200 characters. Diacritics are optional.</p>
     </form>
+    <img src="{{ url_for('static', filename='images/publications.webp') }}" width="1020" height="680" alt="">
 </div>
 {% endblock %}
 
 {% block content %}
-<div class="container-fluid text-center py-1">
-    <h1 class="display-6" data-testid="available_magazines_info"> The submited term will be searched in the following
-        magazines </h1>
-    <div class="py-2" data-testid="available_magazines">
-        {% for res in existent_magazines %}
-        <div class="my-2">
-            <form action="{{  url_for('home_bp.show_magazine_details')  }}" target="_blank"
-                title="Check magazine details">
-                <button type="submit" class="btn btn-outline-dark border-0">
-                    <p1><i class="bi bi-box-arrow-up-right"></i> {{ res[0] }} </p1><br>
-                    <input type="hidden" id="magazine_id" name="magazine_id" value="{{ res[1] }}">
-                </button>
-            </form>
-        </div>
+<section class="magazine-directory" aria-labelledby="magazine-heading">
+    <h2 id="magazine-heading" data-testid="available_magazines_info">Magazines in the archive</h2>
+    <span id="new-tab" class="visually-hidden">Opens magazine details in a new tab</span>
+    <ul data-testid="available_magazines">
+        {% for name, magazine_id in existent_magazines %}
+        <li>
+            <a href="{{ url_for('home_bp.show_magazine_details', magazine_id=magazine_id) }}"
+               target="_blank" rel="noopener" aria-describedby="new-tab">
+                <span>{{ name }}</span>
+                <i class="bi bi-arrow-up-right" aria-hidden="true"></i>
+            </a>
+        </li>
         {% endfor %}
-    </div>
-</div>
+    </ul>
+</section>
 {% endblock %}

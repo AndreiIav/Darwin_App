@@ -1,6 +1,29 @@
-// override <mark> variables
-$mark-padding: 0;
-$mark-bg: rgb(210, 233, 81);
+@use "fonts";
+@use "variables" as theme;
+@use "../node_modules/bootstrap/scss/bootstrap" with (
+  $primary: theme.$burgundy,
+  $light: theme.$ivory,
+  $body-bg: theme.$ivory,
+  $body-color: theme.$ink,
+  $body-secondary-color: theme.$muted,
+  $border-color: theme.$divider,
+  $link-hover-color: theme.$burgundy-dark,
+  $font-family-sans-serif: theme.$sans,
+  $headings-font-family: theme.$serif,
+  $display-font-family: theme.$serif,
+  $font-size-base: 1.0625rem,
+  $line-height-base: 1.6,
+  $lead-font-weight: 400,
+  $headings-font-weight: 650,
+  $display-font-weight: 600,
+  $input-bg: white,
+  $input-border-color: theme.$muted,
+  $mark-padding: 0,
+  $mark-bg: #ffe69a
+);
 
-// import bootstrap
-@import "../node_modules/bootstrap/scss/bootstrap";
+@use "base";
+@use "navigation";
+@use "home";
+@use "results";
+@use "pages";

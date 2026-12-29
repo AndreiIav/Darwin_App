@@ -1,6 +1,7 @@
 from unittest.mock import Mock
 
 import pytest
+from markupsafe import Markup
 
 from application.search_page import search_page_routes
 
@@ -76,7 +77,7 @@ class TestSearchInputHandling:
         response = search_client.get("/results/search")
 
         assert response.status_code == 200
-        assert b"at least 4 characters and at most 200" in response.data
+        assert b"between 4 and 200 characters" in response.data
         with search_client.session_transaction() as stored:
             # The base template may create a CSRF token during rendering.
             assert ("s_word" in stored) == ("s_word" in stored_session)
@@ -96,7 +97,7 @@ class TestSearchInputHandling:
         )
 
         assert response.status_code == 200
-        assert b"at least 4 characters and at most 200" in response.data
+        assert b"between 4 and 200 characters" in response.data
         with search_client.session_transaction() as stored:
             assert ("s_word" in stored) == ("s_word" in initial_session)
             assert stored.get("s_word") == initial_session.get("s_word")
@@ -123,7 +124,7 @@ class TestSearchInputHandling:
         )
 
         assert response.status_code == 200
-        assert b"at least 4 characters and at most 200" not in response.data
+        assert b"between 4 and 200 characters" not in response.data
         with search_client.session_transaction() as stored:
             assert stored["s_word"] == normalized
 
@@ -181,7 +182,7 @@ class TestSearchInputHandling:
         resumed = search_client.get("/results/search")
 
         assert valid.status_code == invalid.status_code == resumed.status_code == 200
-        assert b"at least 4 characters and at most 200" in invalid.data
+        assert b"between 4 and 200 characters" in invalid.data
         assert resumed.data == valid.data
 
     def test_repeated_search_parameter_keeps_first_value(self, search_client):
@@ -203,8 +204,29 @@ def test_get_results_page(test_corpus_client):
     )
 
     assert response.status_code == 200
-    assert b"Go back to home page" in response.data
-    assert b"Number of results displayed by magazine name" in response.data
+    assert b"New search" in response.data
+    assert b"Filter by magazine" in response.data
+
+
+@pytest.mark.parametrize(
+    "term, magazine, expected",
+    [
+        ("fotbal", None, "1 result for “fotbal”"),
+        ("bucuresti", "Orion", "1 result for “bucuresti” in Orion"),
+        ("bucuresti", "Atlas", "3 results for “bucuresti” in Atlas"),
+        ("bucuresti", "Unknown", "0 results for “bucuresti” in Unknown"),
+    ],
+)
+def test_result_heading(test_corpus_client, term, magazine, expected):
+    query = {"search_box": term}
+    if magazine:
+        query["magazine_filter"] = magazine
+    response = test_corpus_client.get("/results/search", query_string=query)
+
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    heading = html[html.index("<h1") : html.index("</h1>")]
+    assert Markup(heading).striptags() == expected
 
 
 def test_post_results_page(test_corpus_client):
@@ -235,8 +257,8 @@ def test_get_results_page_pagination_existent_page(
     )
 
     assert response.status_code == 200
-    assert b"Go back to home page" in response.data
-    assert b"Number of results displayed by magazine name" in response.data
+    assert b"New search" in response.data
+    assert b"Filter by magazine" in response.data
     assert response.data.count(b'data-testid="result"') == 1
     assert expected_preview in response.get_data(as_text=True)
 
@@ -260,8 +282,8 @@ def test_get_results_page_with_magazine_filter_first_page(test_corpus_client):
     )
 
     assert response.status_code == 200
-    assert b"Go back to home page" in response.data
-    assert b"Go back to all results" in response.data
+    assert b"New search" in response.data
+    assert b"All results" in response.data
 
 
 @pytest.mark.parametrize(
@@ -285,8 +307,8 @@ def test_get_results_page_with_magazine_filter_pagination_existent_page(
     )
 
     assert response.status_code == 200
-    assert b"Go back to home page" in response.data
-    assert b"Go back to all results" in response.data
+    assert b"New search" in response.data
+    assert b"All results" in response.data
     assert response.data.count(b'data-testid="result"') == 1
     assert expected_preview in response.get_data(as_text=True)
 
@@ -318,7 +340,7 @@ def test_get_results_page_with_accepted_special_characters(test_corpus_client):
     )
 
     assert response.status_code == 200
-    assert b"No results were found for" in response.data
+    assert b"No matches found for" in response.data
 
 
 def test_get_results_page_with_unaccepted_special_characters(test_corpus_client):
@@ -329,10 +351,7 @@ def test_get_results_page_with_unaccepted_special_characters(test_corpus_client)
     )
 
     assert response.status_code == 200
-    assert (
-        b"The search term can have at least 4 characters and at most 200."
-        in response.data
-    )
+    assert b"Enter a search term between 4 and 200 characters." in response.data
 
 
 @pytest.mark.parametrize(

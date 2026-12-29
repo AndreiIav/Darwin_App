@@ -1,0 +1,24 @@
+// Fontsource variable 6.0.1. Load extended Latin on demand for Romanian text.
+@mixin source-font($family, $folder, $style: normal) {
+  @font-face {
+    font-family: $family;
+    font-style: $style;
+    font-weight: 200 900;
+    font-display: swap;
+    src: url("../fonts/#{$folder}/#{$folder}-latin-wght-#{$style}.woff2") format("woff2");
+  }
+
+  @font-face {
+    font-family: $family;
+    font-style: $style;
+    font-weight: 200 900;
+    font-display: swap;
+    src: url("../fonts/#{$folder}/#{$folder}-latin-ext-wght-#{$style}.woff2") format("woff2");
+    unicode-range: U+0100-024F, U+0250-02FF, U+0300-036F, U+1D00-1EFF,
+      U+2020, U+20A0-20CF, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  }
+}
+
+@include source-font("Source Sans 3", "source-sans-3");
+@include source-font("Source Sans 3", "source-sans-3", italic);
+@include source-font("Source Serif 4", "source-serif-4");
